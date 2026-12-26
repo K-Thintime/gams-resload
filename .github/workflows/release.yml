@@ -14,6 +14,9 @@ permissions:
   contents: write
   packages: write
 
+env:
+  IMAGE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.image_tag || github.ref_name }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -69,5 +72,5 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/gams-resload:${{ github.ref_name }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/gams-resload:${{ env.IMAGE_TAG }}
             ${{ secrets.DOCKERHUB_USERNAME }}/gams-resload:latest
