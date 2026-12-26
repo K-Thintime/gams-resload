@@ -1,12 +1,14 @@
 name: Build & Publish
 
+# 发版方式：git tag v1.0.x && git push origin v1.0.x
+# 自动完成：go test -> 静态二进制发行包 -> 多架构 DockerHub 镜像 -> GitHub Release 资产发布
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       image_tag:
-        description: DockerHub image tag (e.g. 1.0.1)
+        description: DockerHub image tag (e.g. 0.0.102); dispatch only rebuilds the image
         required: false
         default: latest
 
@@ -14,21 +16,28 @@ permissions:
   contents: write
   packages: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
+  VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.image_tag || github.ref_name }}
   IMAGE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.image_tag || github.ref_name }}
 
 jobs:
   test:
+    name: Go test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
-      - name: Go test
-        run: go test ./...
+      - name: Run unit tests
+        run: go test -v ./...
 
   binary:
+    name: Build binary release
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -36,24 +45,33 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
-      - name: Build static Linux amd64 binary
+      - name: Build static Linux amd64 binary and package
         env:
           CGO_ENABLED: "0"
           GOOS: linux
           GOARCH: amd64
         run: |
-          mkdir -p dist
-          go build -trimpath -ldflags "-s -w" -o dist/resload-linux-amd64 .
-          cp LICENSE README.md 部署手册.md dist/
-          cp -r deploy dist/
-          tar -czf dist/gams-resload-linux-amd64.tar.gz -C dist resload-linux-amd64 LICENSE README.md 部署手册.md deploy
-          sha256sum dist/resload-linux-amd64 dist/gams-resload-linux-amd64.tar.gz
+          set -euo pipefail
+          mkdir -p release-build/gams-resload-${VERSION}
+          go build -trimpath -ldflags "-s -w" -o release-build/gams-resload-${VERSION}/resload-linux-amd64 .
+          chmod 0755 release-build/gams-resload-${VERSION}/resload-linux-amd64
+          cp LICENSE README.md 部署手册.md docker-compose.yml release-build/gams-resload-${VERSION}/
+          cp -r deploy scripts release-build/gams-resload-${VERSION}/
+          tar -czf release-build/gams-resload-${VERSION}-linux-amd64.tar.gz -C release-build gams-resload-${VERSION}
+          cp release-build/gams-resload-${VERSION}/resload-linux-amd64 release-build/resload-linux-amd64
+          (cd release-build && sha256sum resload-linux-amd64 gams-resload-${VERSION}-linux-amd64.tar.gz > checksums.txt)
+          cat release-build/checksums.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: gams-resload-binary-linux-amd64
-          path: dist/*
+          name: release-binary
+          path: |
+            release-build/gams-resload-*-linux-amd64.tar.gz
+            release-build/resload-linux-amd64
+            release-build/checksums.txt
+          if-no-files-found: error
 
   dockerhub:
+    name: Build & push DockerHub image
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -65,7 +83,7 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Build and push
+      - name: Build and push multi-arch image
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -74,3 +92,85 @@ jobs:
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/gams-resload:${{ env.IMAGE_TAG }}
             ${{ secrets.DOCKERHUB_USERNAME }}/gams-resload:latest
+      - name: Export offline amd64 docker-archive
+        run: |
+          set -euo pipefail
+          mkdir -p image-build
+          docker buildx build --platform linux/amd64 \
+            -t "${{ secrets.DOCKERHUB_USERNAME }}/gams-resload:${{ env.IMAGE_TAG }}" \
+            --output type=docker,dest=image-build/gams-resload-${IMAGE_TAG}-linux-amd64-docker.tar .
+          gzip -9 image-build/gams-resload-${IMAGE_TAG}-linux-amd64-docker.tar
+          (cd image-build && sha256sum gams-resload-*-linux-amd64-docker.tar.gz > image-checksums.txt)
+          cat image-build/image-checksums.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-image
+          path: |
+            image-build/gams-resload-*-linux-amd64-docker.tar.gz
+            image-build/image-checksums.txt
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [binary, dockerhub]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate release notes
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<EOF
+          ## Gams-Resload ${VERSION}
+
+          服务器 CPU / 内存水位调度与监控服务（Go 单二进制，无第三方依赖，适配海光 C86 + 麒麟 V10）。
+
+          ### Docker 镜像
+          - \`${SECRETS_DOCKERHUB_USERNAME}/gams-resload:${VERSION}\`（也同步更新 \`:latest\`）
+          - 架构：\`linux/amd64\` + \`linux/arm64\`
+          - 拉取：\`docker pull ${SECRETS_DOCKERHUB_USERNAME}/gams-resload:${VERSION}\`
+          - 离线 amd64 镜像包：\`gams-resload-${VERSION}-linux-amd64-docker.tar.gz\`（\`docker load -i\` / \`ctr images import\`）
+
+          ### 二进制发行包
+          - \`gams-resload-${VERSION}-linux-amd64.tar.gz\`：含静态二进制、systemd 单元、K8s YAML、部署手册、巡检脚本
+          - \`resload-linux-amd64\`：单独静态二进制
+          - \`checksums.txt\` / \`image-checksums.txt\`：SHA256 校验和
+
+          ### 快速开始
+          \`\`\`bash
+          # Docker Compose
+          docker compose up -d
+
+          # 二进制部署
+          tar -xzf gams-resload-${VERSION}-linux-amd64.tar.gz
+          sudo install -m 0755 gams-resload-${VERSION}/bin/resload-linux-amd64 /usr/local/bin/resload
+
+          # K8s（先按部署手册替换镜像 tag 为 ${VERSION}）
+          kubectl apply -f deploy/default-ns/10-server-30980.yaml
+          kubectl apply -f deploy/default-ns/20-agent-jq-only.yaml
+          \`\`\`
+
+          默认管理员 \`admin / admin\`，Web 端口 \`9797\`。完整步骤见 \`部署手册.md\`。
+          EOF
+          echo "release assets:" && ls -lh release-assets
+        env:
+          SECRETS_DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      - name: Create or update GitHub Release
+        run: |
+          set -euo pipefail
+          TAG="${{ github.ref_name }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" --title "Gams-Resload $TAG" --notes-file release-notes.md
+          else
+            gh release create "$TAG" \
+              --title "Gams-Resload $TAG" \
+              --notes-file release-notes.md \
+              release-assets/*
+          fi
+          gh release view "$TAG" --json tagName,name,assets

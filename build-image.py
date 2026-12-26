@@ -18,7 +18,7 @@ import sys
 import tarfile
 import time
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 
 
 def sha256_hex(data: bytes) -> str:

@@ -7,7 +7,7 @@ import (
 	_ "time/tzdata" // 内嵌时区数据库，scratch / 精简镜像中也能正确加载 Asia/Shanghai
 )
 
-const version = "1.0.1"
+const version = "1.0.2"
 
 func usage() {
 	fmt.Fprintf(os.Stderr, `ResLoad %s - 服务器 CPU / 内存水位调度服务
