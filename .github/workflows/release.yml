@@ -121,6 +121,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
       RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.release_tag }}
     steps:
       - uses: actions/download-artifact@v4
@@ -170,13 +171,13 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${RELEASE_TAG}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
-            gh release edit "$TAG" --title "Gams-Resload $TAG" --notes-file release-notes.md
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber --repo "$REPO"
+            gh release edit "$TAG" --title "Gams-Resload $TAG" --notes-file release-notes.md --repo "$REPO"
           else
-            gh release create "$TAG" \
+            gh release create "$TAG" --repo "$REPO" \
               --title "Gams-Resload $TAG" \
               --notes-file release-notes.md \
               release-assets/*
           fi
-          gh release view "$TAG" --json tagName,name,assets
+          gh release view "$TAG" --repo "$REPO" --json tagName,name,assets
