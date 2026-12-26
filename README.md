@@ -16,6 +16,7 @@ ResLoad 由一个 **主服务（server，带 Web 控制台）** 和若干 **节�
 - **二进制发行包**：`dist/gams-resload-1.0.1-linux-amd64.tar.gz`（含静态二进制、systemd 服务文件、巡检脚本、K8s YAML、部署手册）；单文件 `bin/resload-linux-amd64` 亦可直接使用。
 - **Docker 镜像**：`Dockerfile`（`FROM scratch`）+ `docker-compose.yml` 可直接构建/启动；离线镜像包 `dist/private-0.0.101/resload-1.0.1-linux-amd64.tar.gz`（`docker load` / `ctr images import`）。
 - **GitHub 开源**：推送到公开仓库后，`.github/workflows/release.yml` 在打 `v*` 标签时自动执行 `go test`、构建二进制发行包，并推送多架构镜像到 DockerHub（需在仓库 Settings → Secrets 配置 `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN`）。
+- **无 Docker 环境直推 DockerHub**：`scripts/push-image.py` 可直接把 `build-image.py` 产出的 docker-archive 推到 DockerHub / Registry V2，无需本机安装 Docker。
 - **容器里用户管理持久化**：主服务 YAML 已设置 `runAsUser: 0` + `readOnlyRootFilesystem: true` + `cap_drop: ALL`，保证 `hostPath:/var/lib/resload` 可写；即使数据卷只读，服务端也会回退到临时可写目录并在控制台顶部提示，不会导致「改密码/新增用户报 500」。
 
 ---
