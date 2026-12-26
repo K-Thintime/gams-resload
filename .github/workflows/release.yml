@@ -1,7 +1,7 @@
 name: Build & Publish
 
 # 发版方式：git tag v1.0.x && git push origin v1.0.x
-# 自动完成：go test -> 静态二进制发行包 -> 多架构 DockerHub 镜像 -> GitHub Release 资产发布
+# 自动完成：go test -> amd64/arm64 二进制发行包 -> 多架构 DockerHub 镜像 -> GitHub Release 资产发布
 on:
   push:
     tags: ["v*"]
@@ -41,7 +41,7 @@ jobs:
         run: go test -v ./...
 
   binary:
-    name: Build binary release
+    name: Build binary release (amd64 + arm64)
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -49,33 +49,35 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
-      - name: Build static Linux amd64 binary and package
-        env:
-          CGO_ENABLED: "0"
-          GOOS: linux
-          GOARCH: amd64
+      - name: Build static Linux binaries and packages
         run: |
           set -euo pipefail
-          mkdir -p release-build/gams-resload-${VERSION}
-          go build -trimpath -ldflags "-s -w" -o release-build/gams-resload-${VERSION}/resload-linux-amd64 .
-          chmod 0755 release-build/gams-resload-${VERSION}/resload-linux-amd64
-          cp LICENSE README.md 部署手册.md docker-compose.yml release-build/gams-resload-${VERSION}/
-          cp -r deploy scripts release-build/gams-resload-${VERSION}/
-          tar -czf release-build/gams-resload-${VERSION}-linux-amd64.tar.gz -C release-build gams-resload-${VERSION}
-          cp release-build/gams-resload-${VERSION}/resload-linux-amd64 release-build/resload-linux-amd64
-          (cd release-build && sha256sum resload-linux-amd64 gams-resload-${VERSION}-linux-amd64.tar.gz > checksums.txt)
+          mkdir -p release-build
+          for ARCH in amd64 arm64; do
+            PKG="release-build/gams-resload-${VERSION}"
+            mkdir -p "$PKG"
+            CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" \
+              go build -trimpath -ldflags "-s -w" -o "$PKG/resload-linux-${ARCH}" .
+            chmod 0755 "$PKG/resload-linux-${ARCH}"
+            cp LICENSE README.md 部署手册.md docker-compose.yml "$PKG/"
+            cp -r deploy scripts "$PKG/"
+            tar -czf "release-build/gams-resload-${VERSION}-linux-${ARCH}.tar.gz" -C release-build "gams-resload-${VERSION}"
+            cp "$PKG/resload-linux-${ARCH}" "release-build/resload-linux-${ARCH}"
+            rm -rf "$PKG"
+          done
+          (cd release-build && sha256sum resload-linux-* gams-resload-*-linux-*.tar.gz > checksums.txt)
           cat release-build/checksums.txt
       - uses: actions/upload-artifact@v4
         with:
           name: release-binary
           path: |
-            release-build/gams-resload-*-linux-amd64.tar.gz
-            release-build/resload-linux-amd64
+            release-build/gams-resload-*-linux-*.tar.gz
+            release-build/resload-linux-*
             release-build/checksums.txt
           if-no-files-found: error
 
   dockerhub:
-    name: Build & push DockerHub image
+    name: Build & push DockerHub image (amd64 + arm64)
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -96,21 +98,23 @@ jobs:
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/gams-resload:${{ env.IMAGE_TAG }}
             ${{ secrets.DOCKERHUB_USERNAME }}/gams-resload:latest
-      - name: Export offline amd64 docker-archive
+      - name: Export offline docker-archives (amd64 + arm64)
         run: |
           set -euo pipefail
           mkdir -p image-build
-          docker buildx build --platform linux/amd64 \
-            -t "${{ secrets.DOCKERHUB_USERNAME }}/gams-resload:${{ env.IMAGE_TAG }}" \
-            --output type=docker,dest=image-build/gams-resload-${IMAGE_TAG}-linux-amd64-docker.tar .
-          gzip -9 image-build/gams-resload-${IMAGE_TAG}-linux-amd64-docker.tar
-          (cd image-build && sha256sum gams-resload-*-linux-amd64-docker.tar.gz > image-checksums.txt)
+          for ARCH in amd64 arm64; do
+            docker buildx build --platform "linux/${ARCH}" \
+              -t "${{ secrets.DOCKERHUB_USERNAME }}/gams-resload:${{ env.IMAGE_TAG }}" \
+              --output "type=docker,dest=image-build/gams-resload-${IMAGE_TAG}-linux-${ARCH}-docker.tar" .
+            gzip -9 "image-build/gams-resload-${IMAGE_TAG}-linux-${ARCH}-docker.tar"
+          done
+          (cd image-build && sha256sum gams-resload-*-docker.tar.gz > image-checksums.txt)
           cat image-build/image-checksums.txt
       - uses: actions/upload-artifact@v4
         with:
           name: release-image
           path: |
-            image-build/gams-resload-*-linux-amd64-docker.tar.gz
+            image-build/gams-resload-*-docker.tar.gz
             image-build/image-checksums.txt
           if-no-files-found: error
 
@@ -135,27 +139,30 @@ jobs:
           cat > release-notes.md <<EOF
           ## Gams-Resload ${VERSION}
 
-          服务器 CPU / 内存水位调度与监控服务（Go 单二进制，无第三方依赖，适配海光 C86 + 麒麟 V10）。
+          服务器 CPU / 内存水位调度与监控服务（Go 单二进制，无第三方依赖，适配海光 C86 / x86_64 与 ARM64 服务器、麒麟 V10）。
 
           ### Docker 镜像
-          - \`${SECRETS_DOCKERHUB_USERNAME}/gams-resload:${VERSION}\`（也同步更新 \`:latest\`）
+          - \`${SECRETS_DOCKERHUB_USERNAME}/gams-resload:${VERSION}\`（同步更新 \`:latest\`）
           - 架构：\`linux/amd64\` + \`linux/arm64\`
           - 拉取：\`docker pull ${SECRETS_DOCKERHUB_USERNAME}/gams-resload:${VERSION}\`
-          - 离线 amd64 镜像包：\`gams-resload-${VERSION}-linux-amd64-docker.tar.gz\`（\`docker load -i\` / \`ctr images import\`）
+          - 离线镜像包：\`gams-resload-${VERSION}-linux-amd64-docker.tar.gz\`、\`gams-resload-${VERSION}-linux-arm64-docker.tar.gz\`（\`docker load -i\` / \`ctr images import\`）
 
           ### 二进制发行包
-          - \`gams-resload-${VERSION}-linux-amd64.tar.gz\`：含静态二进制、systemd 单元、K8s YAML、部署手册、巡检脚本
-          - \`resload-linux-amd64\`：单独静态二进制
-          - \`checksums.txt\` / \`image-checksums.txt\`：SHA256 校验和
+          | 架构 | 发行包 | 单二进制 |
+          | --- | --- | --- |
+          | linux/amd64（海光 C86 / x86_64） | \`gams-resload-${VERSION}-linux-amd64.tar.gz\` | \`resload-linux-amd64\` |
+          | linux/arm64（ARM64 服务器） | \`gams-resload-${VERSION}-linux-arm64.tar.gz\` | \`resload-linux-arm64\` |
+
+          发行包内含二进制、systemd 单元、K8s YAML、部署手册与巡检脚本；\`checksums.txt\` / \`image-checksums.txt\` 为 SHA256 校验和。
 
           ### 快速开始
           \`\`\`bash
           # Docker Compose
           docker compose up -d
 
-          # 二进制部署
+          # 二进制部署（按 CPU 架构选择 amd64 或 arm64）
           tar -xzf gams-resload-${VERSION}-linux-amd64.tar.gz
-          sudo install -m 0755 gams-resload-${VERSION}/bin/resload-linux-amd64 /usr/local/bin/resload
+          sudo install -m 0755 gams-resload-${VERSION}/resload-linux-amd64 /usr/local/bin/resload
 
           # K8s（先按部署手册替换镜像 tag 为 ${VERSION}）
           kubectl apply -f deploy/default-ns/10-server-30980.yaml
