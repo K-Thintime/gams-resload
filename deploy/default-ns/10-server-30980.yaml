@@ -1,0 +1,124 @@
+# Default 命名空间直装版（对应管理台：集群 sx-test / 命名空间 Default → 工作负载 → 右上角「导入 YAML」）
+# 镜像：192.211.46.118:5000/gams-resload:0.0.101（推送方法见消息 / 部署手册 5.10）
+# 控制台：http://<任意节点IP>:30979 （NodePort 30979 需在安全组/防火墙放通）
+# 资源名：gams-resload-server（同命名空间内唯一；如需改名，同时改 Service 的 selector 与 20-agent.yaml 的 --server）
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gams-resload-server
+  namespace: default
+  labels:
+    app: gams-resload-server
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: gams-resload-server
+  template:
+    metadata:
+      labels:
+        app: gams-resload-server
+    spec:
+      # 主服务以容器 root 运行，确保 hostPath:/var/lib/resload（由宿主 root 创建）始终可写，
+      # 从而保证「修改密码 / 改名 / 新增用户」持久化成功；根文件系统仍只读，仅 /data 可写，
+      # 且已 drop ALL capabilities，磁盘写入仅限单个 state.json 覆盖写。
+      securityContext:
+        runAsUser: 0
+      # 建议把主服务固定到某台节点（保证 hostPath 配置位置固定）：
+      # nodeSelector:
+      #   kubernetes.io/hostname: kylin-node-1
+      containers:
+        - name: server
+          image: 192.211.46.118:5000/gams-resload:0.0.101
+          imagePullPolicy: IfNotPresent
+          command: ["/app/resload"]
+          args:
+            - server
+            - --listen=:9797
+            - --data=/data/state.json
+            - --tz=Asia/Shanghai
+            # 主服务宿主行（节点表第一行）：K8s 中用所在节点名 + 宿主机 /proc、/ 采集真实宿主机指标
+            - --host-name=$(NODE_NAME)
+            - --host-proc=/host/proc
+            - --host-root=/host/root
+            # 如需开启访问令牌，取消注释并同步给 Agent（下文 AGENT_TOKEN 处）：
+            # - --token=ChangeMe_2026
+          ports:
+            - name: http
+              containerPort: 9797
+          env:
+            - name: TZ
+              value: Asia/Shanghai
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          securityContext:
+            allowPrivilegeEscalation: false
+            # 根文件系统只读：进程除了 /data/state.json 之外写不了任何文件
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: host-proc
+              mountPath: /host/proc
+              readOnly: true
+            - name: host-root
+              mountPath: /host/root
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+      volumes:
+        # 策略配置持久化到主服务所在节点的 /var/lib/resload/state.json
+        - name: data
+          hostPath:
+            path: /var/lib/resload
+            type: DirectoryOrCreate
+        # 仅只读挂载，用于主服务自身展示所在宿主机的真实 CPU / 内存 / 磁盘（节点头行）
+        - name: host-proc
+          hostPath:
+            path: /proc
+            type: Directory
+        - name: host-root
+          hostPath:
+            path: /
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gams-resload-server
+  namespace: default
+  labels:
+    app: gams-resload-server
+spec:
+  type: NodePort
+  selector:
+    app: gams-resload-server
+  ports:
+    - name: http
+      port: 9797
+      targetPort: 9797
+      nodePort: 30980

@@ -1,0 +1,7 @@
+bin/
+dist/
+data/
+.tools/
+*.tar
+*.tar.gz
+*.exe

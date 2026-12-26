@@ -1,0 +1,92 @@
+# 第 3 步：导入本文件（DaemonSet，每个节点 1 个 Agent，镜像来自私有仓库 192.211.46.118:5000/gams-resload:0.0.101）
+# 平台操作：仍在 resload 命名空间 → 右上角「导入 YAML」→ 粘贴本文件全部内容 → 确定
+# 命令行：  kubectl apply -f deploy/private/20-agent.yaml
+# 注意：Agent 的 resources 只有 requests、严禁 limits；若该命名空间有 LimitRange 请先处理
+#       Agent 需要 hostPID 与 hostPath(/proc、/)，请确认没有 Kyverno/OPA 策略拦截
+
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: gams-resload-agent
+  namespace: resload
+  labels:
+    app: gams-resload-agent
+spec:
+  selector:
+    matchLabels:
+      app: gams-resload-agent
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 10%
+  template:
+    metadata:
+      labels:
+        app: gams-resload-agent
+    spec:
+      # 与宿主机共享 PID 命名空间，确保 /host/proc 读到的是真实宿主机数据
+      # （即便集群启用了 lxcfs 做容器视图隔离，也不会被虚拟化数字干扰）
+      hostPID: true
+      terminationGracePeriodSeconds: 15
+      tolerations:
+        # 容忍所有污点，默认调度到全部节点（含 master / 控制面）。
+        # 如只想在部分节点注入，请删除此段并改用 nodeSelector：
+        #   nodeSelector:
+        #     resload: "on"
+        - operator: Exists
+      containers:
+        - name: agent
+          image: 192.211.46.118:5000/gams-resload:0.0.101
+          imagePullPolicy: IfNotPresent
+          command: ["/app/resload"]
+          args:
+            - agent
+            - --server=http://gams-resload-server.resload.svc.cluster.local:9797
+            - --node=$(NODE_NAME)
+            - --ip=$(NODE_IP)
+            - --host-proc=/host/proc
+            - --host-root=/host/root
+            - --interval=2s
+            # 主服务开启 --token 时取消注释：
+            # - --token=ChangeMe_2026
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: TZ
+              value: Asia/Shanghai
+          securityContext:
+            allowPrivilegeEscalation: false
+            # 根文件系统只读：Agent 全程只读 /host/proc、/host/root，不产生任何本地文件
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: host-proc
+              mountPath: /host/proc
+              readOnly: true
+            - name: host-root
+              mountPath: /host/root
+              readOnly: true
+          resources:
+            # ！！！重要：只设置 requests，千万不要给 Agent 设置 cpu / memory limits ！！！
+            # memory limit 会把 Agent 的堆内存卡在 limit 以内，导致无法把宿主机内存推到目标水位；
+            # cpu limit 会触发 cgroup 限流，导致 CPU 燃烧达不到目标百分比。
+            # 若命名空间配置了 LimitRange 默认值，请改用独立命名空间或显式把 limits 设为很大的值。
+            requests:
+              cpu: 50m
+              memory: 128Mi
+      volumes:
+        - name: host-proc
+          hostPath:
+            path: /proc
+            type: Directory
+        - name: host-root
+          hostPath:
+            path: /
+            type: Directory

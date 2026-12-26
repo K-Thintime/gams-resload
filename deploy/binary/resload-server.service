@@ -1,0 +1,33 @@
+[Unit]
+Description=ResLoad Server (CPU/Memory watermark scheduler)
+Documentation=file:/opt/resload/部署手册.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/resload
+# 监听 9797，配置持久化到 /var/lib/resload/state.json；时区缺省 Asia/Shanghai
+ExecStart=/opt/resload/resload server --listen=:9797 --data=/var/lib/resload/state.json --tz=Asia/Shanghai
+# 如需开启访问令牌，取消下面一行注释，并把同一个值加到所有 Agent 的 unit 中
+# （server 的 --token 参数缺省读取环境变量 RESLOAD_TOKEN）：
+# Environment=RESLOAD_TOKEN=ChangeMe_2026
+Restart=always
+RestartSec=3
+LimitNOFILE=4096
+TimeoutStopSec=10
+
+# ---- 安全加固：根文件系统只读，仅 /var/lib/resload 可写 ----
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=/var/lib/resload
+
+[Install]
+WantedBy=multi-user.target

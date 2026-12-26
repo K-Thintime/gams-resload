@@ -1,0 +1,32 @@
+# 单机 Docker 启动主服务（海光 C86 / 麒麟 V10 可直接 docker compose up -d）
+# 数据卷 ./data 由容器 root 写入，默认仅覆盖写单个 state.json，不增量占磁盘。
+services:
+  gams-resload-server:
+    build: .
+    image: gams-resload:1.0.1
+    container_name: gams-resload-server
+    restart: unless-stopped
+    # 以 root 运行仅用于保证挂载目录可写；根文件系统仍只读，且已 drop ALL capabilities
+    user: "0:0"
+    ports:
+      - "9797:9797"
+    command:
+      - server
+      - --listen=:9797
+      - --data=/data/state.json
+      - --tz=Asia/Shanghai
+      - --host-proc=/host/proc
+      - --host-root=/host/root
+    environment:
+      TZ: Asia/Shanghai
+    read_only: true
+    cap_drop: ["ALL"]
+    volumes:
+      - ./data:/data
+      - /proc:/host/proc:ro
+      - /:/host/root:ro
+    healthcheck:
+      test: ["CMD", "/app/resload", "version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

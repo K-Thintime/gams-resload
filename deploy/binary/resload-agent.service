@@ -1,0 +1,32 @@
+[Unit]
+Description=ResLoad Agent (CPU/Memory watermark injector)
+Documentation=file:/opt/resload/部署手册.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/resload
+# 【必改】把 10.20.8.10 换成主服务节点 IP；端口 9797 与主服务 --listen 一致。
+# 节点名用本机主机名（%H 由 systemd 展开），同一节点重装后不要改名；也可显式写 --node=kylin-node-01
+ExecStart=/opt/resload/resload agent --server=http://10.20.8.10:9797 --node=%H --interval=2s
+# 如主服务开启了令牌，取消下面一行注释，值与主服务 RESLOAD_TOKEN 完全一致：
+# Environment=RESLOAD_TOKEN=ChangeMe_2026
+Restart=always
+RestartSec=3
+Environment=TZ=Asia/Shanghai
+LimitNOFILE=4096
+TimeoutStopSec=15
+
+# ---- 安全加固（Agent 只读 /proc、/ 与 statfs，不写任何磁盘文件） ----
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

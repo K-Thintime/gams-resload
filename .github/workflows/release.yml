@@ -1,0 +1,73 @@
+name: Build & Publish
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: DockerHub image tag (e.g. 1.0.1)
+        required: false
+        default: latest
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - name: Go test
+        run: go test ./...
+
+  binary:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - name: Build static Linux amd64 binary
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags "-s -w" -o dist/resload-linux-amd64 .
+          cp LICENSE README.md 部署手册.md dist/
+          cp -r deploy dist/
+          tar -czf dist/gams-resload-linux-amd64.tar.gz -C dist resload-linux-amd64 LICENSE README.md 部署手册.md deploy
+          sha256sum dist/resload-linux-amd64 dist/gams-resload-linux-amd64.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gams-resload-binary-linux-amd64
+          path: dist/*
+
+  dockerhub:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Login to DockerHub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/gams-resload:${{ github.ref_name }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/gams-resload:latest

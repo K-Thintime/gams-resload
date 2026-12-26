@@ -1,0 +1,1523 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gams-Resload监控</title>
+<style>
+:root{
+  --bg:#060a13; --bg2:#0b1222; --panel:#0f182b; --panel2:#13203a; --panel3:#0c1425;
+  --line:#1c2b48; --line2:#2a3e66; --text:#e8eefb; --muted:#8a9dbd; --faint:#5d7193;
+  --blue:#4c8dff; --cyan:#38d3ff; --green:#2fd08b; --amber:#f6b73c; --red:#ff5d6c; --violet:#a184ff;
+  --radius:14px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Segoe UI",system-ui,-apple-system,sans-serif;
+  background:
+    radial-gradient(1200px 500px at 85% -10%, rgba(76,141,255,.13), transparent 60%),
+    radial-gradient(900px 420px at 0% 0%, rgba(56,211,255,.08), transparent 55%),
+    var(--bg);
+  color:var(--text); font-size:14px; line-height:1.5; min-height:100vh;
+  -webkit-font-smoothing:antialiased;
+}
+button{font-family:inherit; cursor:pointer}
+input{font-family:inherit}
+::selection{background:rgba(76,141,255,.35)}
+
+.shell{max-width:1500px; margin:0 auto; padding:0 22px 48px}
+
+/* ---------- top bar ---------- */
+.topbar{display:flex; align-items:center; gap:18px; padding:18px 0 16px; flex-wrap:wrap}
+.brand{display:flex; align-items:center; gap:12px; min-width:230px}
+.logo{width:40px; height:40px; border-radius:11px; display:grid; place-items:center; font-weight:800; font-size:15px; letter-spacing:.5px;
+  background:linear-gradient(135deg,#3d7bff,#38d3ff); color:#04101f; box-shadow:0 6px 20px rgba(61,123,255,.35)}
+.brand-title{font-size:18px; font-weight:700; letter-spacing:.3px}
+.brand-sub{font-size:12px; color:var(--muted); margin-top:-1px}
+.top-right{margin-left:auto; display:flex; align-items:center; gap:14px; flex-wrap:wrap}
+.chip{display:inline-flex; align-items:center; gap:8px; padding:7px 13px; border-radius:999px; background:rgba(56,211,255,.08);
+  border:1px solid rgba(56,211,255,.22); color:#bfeaff; font-size:12.5px; white-space:nowrap}
+.chip .dot{width:7px; height:7px; border-radius:50%; background:var(--cyan); box-shadow:0 0 10px var(--cyan)}
+.chip.warn{background:rgba(246,183,60,.09); border-color:rgba(246,183,60,.3); color:#ffd98a}
+.chip.warn .dot{background:var(--amber); box-shadow:0 0 10px var(--amber)}
+.clock{font-variant-numeric:tabular-nums; font-size:12.5px; color:var(--muted); white-space:nowrap}
+.conn{display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted)}
+.conn i{width:8px; height:8px; border-radius:50%; background:var(--green); box-shadow:0 0 8px var(--green)}
+.conn.bad i{background:var(--red); box-shadow:0 0 8px var(--red)}
+.master{display:flex; align-items:center; gap:9px; padding:5px 12px 5px 14px; border-radius:999px; border:1px solid var(--line2); background:var(--panel); font-size:12.5px}
+.master b{font-weight:600}
+.switch{position:relative; width:42px; height:24px; display:inline-block; flex:none}
+.switch input{opacity:0; width:0; height:0; position:absolute}
+.slider{position:absolute; inset:0; border-radius:999px; background:#27364f; transition:.2s}
+.slider::before{content:""; position:absolute; width:18px; height:18px; left:3px; top:3px; border-radius:50%; background:#a9bbd8; transition:.2s}
+.switch input:checked + .slider{background:linear-gradient(90deg,#2fb37a,#2fd08b)}
+.switch input:checked + .slider::before{transform:translateX(18px); background:#fff}
+
+/* ---------- cards ---------- */
+.hero{display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-bottom:14px}
+.card{background:linear-gradient(180deg, rgba(19,32,58,.92), rgba(15,24,43,.92)); border:1px solid var(--line); border-radius:var(--radius); padding:16px 18px; position:relative; overflow:hidden}
+.card::after{content:""; position:absolute; right:-40px; top:-40px; width:140px; height:140px; border-radius:50%; background:radial-gradient(circle, rgba(76,141,255,.10), transparent 70%); pointer-events:none}
+.card-label{font-size:12px; color:var(--muted); letter-spacing:.6px; display:flex; align-items:center; gap:6px}
+.card-label::before{content:""; width:3px; height:12px; border-radius:2px; background:var(--blue)}
+.card-main{font-size:30px; font-weight:700; margin-top:6px; letter-spacing:.3px; font-variant-numeric:tabular-nums; display:flex; align-items:baseline; gap:6px}
+.card-main small{font-size:14px; font-weight:500; color:var(--muted)}
+.card-sub{font-size:12px; color:var(--muted); margin-top:4px}
+.card-sub b{color:#cfe0ff; font-weight:600}
+.pillrow{display:flex; gap:8px; flex-wrap:wrap; margin-top:8px}
+.pill{font-size:12px; padding:3px 9px; border-radius:7px; background:rgba(76,141,255,.12); border:1px solid rgba(76,141,255,.25); color:#bcd4ff; font-variant-numeric:tabular-nums}
+.pill.mem{background:rgba(47,208,139,.10); border-color:rgba(47,208,139,.25); color:#a5ecd0}
+.mini-metrics{display:flex; gap:18px; margin-top:8px}
+.mini{flex:1; min-width:0}
+.mini-top{display:flex; justify-content:space-between; font-size:12px; color:var(--muted); margin-bottom:5px}
+.mini-top b{color:var(--text); font-size:14px; font-variant-numeric:tabular-nums}
+
+/* ---------- panels ---------- */
+.panel{background:linear-gradient(180deg, rgba(16,26,46,.94), rgba(11,18,34,.94)); border:1px solid var(--line); border-radius:var(--radius); margin-bottom:14px; overflow:hidden}
+.panel-head{display:flex; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px solid var(--line); flex-wrap:wrap}
+.panel-title{font-size:15px; font-weight:700; display:flex; align-items:center; gap:8px}
+.panel-title .bar-mark{width:4px; height:15px; border-radius:2px; background:linear-gradient(180deg,var(--blue),var(--cyan))}
+.panel-hint{font-size:12px; color:var(--faint)}
+.panel-actions{margin-left:auto; display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+.panel-body{padding:16px 18px}
+
+.btn{border:1px solid var(--line2); background:#16233d; color:#dbe7fb; padding:7px 13px; border-radius:9px; font-size:12.5px; transition:.15s; white-space:nowrap}
+.btn:hover{border-color:#3c5a92; background:#1b2c4b}
+.btn.primary{background:linear-gradient(135deg,#3f7dff,#2fa9ff); border-color:transparent; color:#fff; font-weight:600; box-shadow:0 4px 16px rgba(61,123,255,.28)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.ghost{background:transparent}
+.btn.danger{background:rgba(255,93,108,.10); border-color:rgba(255,93,108,.35); color:#ffb3ba}
+.btn.danger:hover{background:rgba(255,93,108,.2)}
+.btn:disabled{opacity:.45; cursor:not-allowed}
+.icon-btn{border:1px solid transparent; background:transparent; color:var(--muted); width:28px; height:28px; border-radius:8px; display:grid; place-items:center; font-size:13px}
+.icon-btn:hover{background:#1a2a47; color:#fff; border-color:var(--line2)}
+.icon-btn.del:hover{background:rgba(255,93,108,.16); color:#ffb3ba; border-color:rgba(255,93,108,.35)}
+
+.inp{background:#0a1222; border:1px solid var(--line2); color:var(--text); border-radius:8px; padding:6px 8px; font-size:13px; outline:none; transition:.15s; font-variant-numeric:tabular-nums}
+.inp:focus{border-color:var(--blue); box-shadow:0 0 0 3px rgba(76,141,255,.18)}
+.inp.num{width:56px; text-align:center; padding:6px 4px}
+.inp.time{width:104px; padding:6px 7px; color-scheme:dark}
+.inp:disabled{opacity:.5}
+
+/* plan editor */
+.plan-default{display:flex; align-items:center; gap:14px; flex-wrap:wrap; padding:12px 14px; border:1px dashed var(--line2); border-radius:11px; background:rgba(10,18,34,.55); margin-bottom:12px}
+.pd-label{font-weight:600; font-size:13px; display:flex; align-items:center; gap:8px}
+.pd-label .hint{font-weight:400; color:var(--faint); font-size:12px}
+.band-edit{display:inline-flex; align-items:center; gap:6px; font-size:12.5px; color:var(--muted)}
+.tag{font-size:11px; padding:2px 7px; border-radius:6px; font-weight:600; letter-spacing:.4px}
+.tag.cpu{background:rgba(76,141,255,.15); color:#9dc0ff}
+.tag.mem{background:rgba(47,208,139,.13); color:#8fe8c6}
+.unit{color:var(--faint); font-size:12px}
+.dash,.tilde{color:var(--faint)}
+.rules{display:flex; flex-direction:column; gap:8px}
+.rule-row{display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 12px; border:1px solid var(--line); border-radius:11px; background:rgba(13,22,40,.7)}
+.rule-no{font-size:12px; color:var(--faint); width:26px; font-variant-numeric:tabular-nums}
+.day-group{display:inline-flex; gap:4px}
+.day-btn{width:28px; height:28px; border-radius:8px; border:1px solid var(--line2); background:#0c1527; color:var(--faint); font-size:12px; padding:0; transition:.12s}
+.day-btn:hover{color:#cfe0ff; border-color:#3a568a}
+.day-btn.on{background:linear-gradient(180deg,#3f7dff,#2e6df0); border-color:transparent; color:#fff; font-weight:600; box-shadow:0 3px 10px rgba(61,123,255,.35)}
+.time-group,.band-group{display:inline-flex; align-items:center; gap:6px}
+.rules-empty{padding:16px; text-align:center; color:var(--faint); border:1px dashed var(--line2); border-radius:11px; font-size:13px}
+.plan-foot{display:flex; align-items:center; gap:10px; margin-top:12px; flex-wrap:wrap}
+.plan-foot .tip{font-size:12px; color:var(--faint)}
+.save-state{font-size:12px; color:var(--amber); display:none}
+.save-state.show{display:inline}
+
+/* toolbar bulk */
+.bulk{display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12.5px; color:var(--muted)}
+.bulk .band-edit .inp.num{width:50px}
+.bulk-sep{width:1px; height:22px; background:var(--line2); margin:0 4px}
+
+/* table */
+.table-wrap{overflow-x:auto}
+table{width:100%; border-collapse:collapse; min-width:1250px; table-layout:fixed}
+th{font-size:12px; font-weight:600; color:var(--muted); text-align:left; padding:9px 12px; border-bottom:1px solid var(--line); white-space:nowrap; letter-spacing:.4px; background:rgba(9,15,28,.5)}
+td{padding:11px 12px; border-bottom:1px solid rgba(28,43,72,.65); vertical-align:top; overflow:hidden}
+tbody tr{transition:background .12s; cursor:pointer}
+tbody tr:hover{background:rgba(76,141,255,.055)}
+tbody tr:last-child td{border-bottom:none}
+.node-name{font-weight:600; font-size:13.5px; display:flex; align-items:center; gap:6px 7px; min-width:0; flex-wrap:wrap; row-gap:4px}
+.node-name .nm{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%}
+.node-dot{width:8px; height:8px; border-radius:3px; background:linear-gradient(135deg,#4c8dff,#38d3ff); display:inline-block; flex:none}
+.node-state{display:flex; align-items:center; gap:5px; margin-top:3px; font-size:12px; white-space:nowrap; overflow:hidden}
+.node-state .ns-extra{color:var(--faint); font-weight:400; overflow:hidden; text-overflow:ellipsis}
+.node-sub{font-size:11.5px; color:var(--faint); margin-top:2px; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.status{display:inline-flex; align-items:center; gap:7px; font-size:12.5px; font-weight:600; white-space:nowrap}
+.status .led{width:8px; height:8px; border-radius:50%}
+.status.on{color:#9df0cb}
+.status.on .led{background:var(--green); box-shadow:0 0 0 3px rgba(47,208,139,.16), 0 0 10px var(--green)}
+.status.off{color:var(--faint)}
+.status.off .led{background:#52637f}
+.status-sub{font-size:11.5px; color:var(--faint); margin-top:2px; font-variant-numeric:tabular-nums; white-space:nowrap}
+
+.bar{position:relative; height:7px; border-radius:99px; background:#1a2842; overflow:hidden; min-width:110px}
+.bar .band{position:absolute; top:0; bottom:0; background:rgba(120,170,255,.28); border-left:1px solid rgba(140,190,255,.55); border-right:1px solid rgba(140,190,255,.55)}
+.bar .fill{position:absolute; left:0; top:0; bottom:0; border-radius:99px; transition:width .4s ease}
+.fill.cpu{background:linear-gradient(90deg,#3f7dff,#38d3ff)}
+.fill.mem{background:linear-gradient(90deg,#1fae7e,#3ee6a4)}
+.fill.disk{background:linear-gradient(90deg,#7c6cff,#b18cff)}
+.fill.warn{background:linear-gradient(90deg,#e09a1e,#f8c454)}
+.fill.hot{background:linear-gradient(90deg,#e2475a,#ff7686)}
+.metric-top{display:flex; align-items:baseline; gap:6px; margin-bottom:5px}
+.metric-val{font-size:14px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap}
+.metric-band{font-size:10.5px; color:var(--faint); margin-left:auto; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0}
+.metric-sub{font-size:11px; color:var(--faint); margin-top:5px; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.inject-line{font-size:12px; color:#c5d6f2; font-variant-numeric:tabular-nums; white-space:nowrap}
+.inject-line b{color:#fff; font-weight:600}
+.inject-sub{font-size:11.5px; color:var(--faint); margin-top:2px; white-space:normal; line-height:1.45}
+.inject-sub.warn{color:var(--amber)}
+.inject-off{color:var(--faint); font-size:12px; line-height:1.45}
+
+.badge{display:inline-flex; align-items:center; gap:6px; font-size:12px; padding:3px 9px; border-radius:7px; font-weight:600; white-space:nowrap; border:1px solid transparent}
+.badge::before{content:""; width:5px; height:5px; border-radius:50%; background:currentColor}
+.badge.follow{background:rgba(76,141,255,.12); color:#a9c8ff; border-color:rgba(76,141,255,.25)}
+.badge.manual{background:rgba(161,132,255,.13); color:#cdbfff; border-color:rgba(161,132,255,.3)}
+.badge.off{background:rgba(138,157,189,.1); color:#9fb1cf; border-color:rgba(138,157,189,.22)}
+.badge.master{background:rgba(246,183,60,.11); color:#ffd58a; border-color:rgba(246,183,60,.3)}
+.badge.offline{background:rgba(138,157,189,.08); color:#7186a8; border-color:rgba(138,157,189,.18)}
+.badge.selfmon{background:rgba(56,211,255,.08); color:#8fd9ee; border-color:rgba(56,211,255,.22)}
+.role-badge{font-size:10.5px; line-height:1; padding:3px 6px; border-radius:5px; background:rgba(56,211,255,.14); border:1px solid rgba(56,211,255,.38); color:#9fe8ff; font-weight:600; white-space:nowrap; letter-spacing:.3px; flex:none}
+.node-remark{font-size:11.5px; line-height:1.25; color:#bdd6ff; background:rgba(76,141,255,.11); border:1px solid rgba(76,141,255,.26); border-radius:5px; padding:2px 6px; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:0 1 auto; min-width:0; cursor:pointer; font-weight:500}
+.node-remark:hover{border-color:rgba(96,160,255,.6); background:rgba(76,141,255,.18); color:#e3eeff}
+.remark-edit{flex:none; border:none; background:transparent; color:var(--faint); padding:0 1px; font-size:13px; line-height:1; cursor:pointer; opacity:.55; transition:.15s}
+.remark-edit:hover{color:#9fc4ff; opacity:1}
+.seg-muted{display:inline-block; font-size:12px; color:var(--faint); border:1px dashed var(--line2); border-radius:8px; padding:4px 10px; white-space:nowrap; cursor:help}
+.badge-sub{font-size:11.5px; color:var(--faint); margin-top:4px; font-variant-numeric:tabular-nums; white-space:normal; line-height:1.45}
+.ops-row{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+
+.seg{display:inline-flex; border:1px solid var(--line2); border-radius:9px; overflow:hidden; background:#0b1424}
+.seg-btn{border:none; background:transparent; color:var(--muted); font-size:12px; padding:5px 10px; transition:.12s; white-space:nowrap}
+.seg-btn + .seg-btn{border-left:1px solid var(--line2)}
+.seg-btn:hover{color:#fff; background:#162542}
+.seg-btn.on{background:linear-gradient(180deg,#3b74ee,#2e65dc); color:#fff; font-weight:600}
+.seg-btn.on.manual{background:linear-gradient(180deg,#8767f0,#7456e0)}
+.seg-btn.on.stop{background:#3d4c66; color:#fff}
+
+.empty{padding:44px 20px; text-align:center; color:var(--muted)}
+.empty .big{font-size:15px; color:#cfe0ff; font-weight:600; margin-bottom:6px}
+.empty code{background:#0a1222; border:1px solid var(--line2); border-radius:6px; padding:1px 6px; font-size:12px; color:#a9c8ff}
+
+/* modal */
+.modal-backdrop{position:fixed; inset:0; background:rgba(3,7,15,.72); backdrop-filter:blur(5px); display:none; align-items:flex-start; justify-content:center; z-index:50; padding:40px 16px; overflow-y:auto}
+.modal-backdrop.show{display:flex}
+.modal-card{width:min(820px, 100%); background:linear-gradient(180deg,#121e36,#0c1526); border:1px solid var(--line2); border-radius:16px; box-shadow:0 30px 80px rgba(0,0,0,.55); animation:pop .18s ease-out}
+@keyframes pop{from{transform:translateY(10px) scale(.985); opacity:0} to{transform:none; opacity:1}}
+.modal-head{display:flex; align-items:flex-start; gap:12px; padding:18px 20px 14px; border-bottom:1px solid var(--line)}
+.modal-title{font-size:17px; font-weight:700; display:flex; align-items:center; gap:9px}
+.modal-sub{font-size:12px; color:var(--muted); margin-top:3px; font-variant-numeric:tabular-nums}
+.mSubInline{font-size:12.5px; font-weight:500; color:var(--muted); margin-left:2px}
+.modal-head .icon-btn{margin-left:auto; font-size:15px}
+.modal-body{padding:16px 20px 20px}
+.modal-stats{display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:14px}
+.mstat{background:rgba(10,18,34,.65); border:1px solid var(--line); border-radius:11px; padding:10px 12px}
+.mstat .k{font-size:11.5px; color:var(--muted)}
+.mstat .v{font-size:17px; font-weight:700; margin-top:2px; font-variant-numeric:tabular-nums}
+.mstat .s{font-size:11px; color:var(--faint); margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.chart-block{background:rgba(8,14,27,.6); border:1px solid var(--line); border-radius:12px; padding:10px 12px 6px; margin-bottom:10px}
+.chart-head{display:flex; justify-content:space-between; align-items:center; font-size:12.5px; color:#cfe0ff; font-weight:600; margin-bottom:4px}
+.chart-head .legend{font-weight:400; color:var(--faint); font-size:11.5px; font-variant-numeric:tabular-nums}
+canvas.chart{width:100%; height:168px; display:block}
+.modal-form{background:rgba(10,18,34,.55); border:1px dashed var(--line2); border-radius:12px; padding:12px 14px; margin-top:12px}
+.mf-title{font-size:12.5px; color:var(--muted); margin-bottom:10px}
+.mf-row{display:flex; gap:16px; flex-wrap:wrap; align-items:center}
+.mf-btns{display:flex; gap:8px; flex-wrap:wrap; margin-left:auto}
+
+/* ---- auth / users ---- */
+.btn-sm{padding:5px 10px; font-size:12px}
+.viewer .admin-only{display:none !important}
+.banner{margin:0 0 14px; padding:9px 14px; border-radius:11px; background:rgba(246,183,60,.1); border:1px solid rgba(246,183,60,.35); color:#ffd98a; font-size:12.5px}
+.banner b{color:#fff}
+.user-chip{display:inline-flex; align-items:center; gap:8px; padding:4px 11px 4px 5px; border-radius:999px; border:1px solid var(--line2); background:var(--panel)}
+.user-avatar{width:26px; height:26px; border-radius:50%; display:grid; place-items:center; font-size:12px; font-weight:700; color:#04101f; background:linear-gradient(135deg,#3d7bff,#38d3ff)}
+.user-chip.viewer .user-avatar{background:linear-gradient(135deg,#7f8fae,#b9c6dd)}
+.user-meta{display:flex; flex-direction:column; line-height:1.15}
+.user-meta b{font-size:12.5px; font-weight:600; max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.user-meta small{font-size:10.5px; color:var(--muted)}
+.user-meta small.admin{color:#9df0cb}
+.user-meta small.viewer{color:#ffd58a}
+.login-card{width:min(420px,100%); background:linear-gradient(180deg,#13203a,#0c1526); border:1px solid var(--line2); border-radius:16px; padding:26px 26px 22px; box-shadow:0 30px 80px rgba(0,0,0,.55)}
+.login-logo{display:flex; align-items:center; gap:12px; margin-bottom:18px}
+.login-logo .logo{width:42px; height:42px; border-radius:12px; display:grid; place-items:center; font-weight:800; font-size:15px; background:linear-gradient(135deg,#3d7bff,#38d3ff); color:#04101f; box-shadow:0 6px 20px rgba(61,123,255,.35)}
+.login-logo h3{margin:0; font-size:18px}
+.login-logo p{margin:2px 0 0; font-size:12px; color:var(--muted)}
+.pf{display:flex; flex-direction:column; gap:5px; margin-bottom:12px; font-size:12px; color:var(--muted)}
+.pf .inp{padding:9px 11px; font-size:13.5px; width:100%}
+.login-err{min-height:18px; font-size:12.5px; color:#ff8b97; margin:2px 0 8px}
+.login-submit{width:100%; padding:10px 0; font-size:14px; border-radius:10px}
+.login-tip{margin-top:14px; font-size:11.5px; color:var(--faint); line-height:1.7}
+.login-tip code{background:#0a1222; border:1px solid var(--line2); border-radius:5px; padding:1px 5px; color:#a9c8ff}
+.field{display:flex; flex-direction:column; gap:5px; font-size:12px; color:var(--muted); flex:1; min-width:120px}
+.field .inp{padding:7px 9px; font-size:13px; width:100%}
+select.inp{background:#0a1222; color:var(--text)}
+.users-table{width:100%; border-collapse:collapse; font-size:13px}
+.users-table th{font-size:11.5px; color:var(--muted); text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); background:transparent; white-space:nowrap}
+.users-table td{padding:9px 10px; border-bottom:1px solid rgba(28,43,72,.65); vertical-align:middle; overflow:visible}
+.users-table tr:last-child td{border-bottom:none}
+.urole{display:inline-block; font-size:11.5px; padding:2px 8px; border-radius:6px; font-weight:600}
+.urole.admin{background:rgba(47,208,139,.12); color:#9df0cb; border:1px solid rgba(47,208,139,.3)}
+.urole.viewer{background:rgba(138,157,189,.12); color:#b9c8e2; border:1px solid rgba(138,157,189,.28)}
+
+/* toast */
+.toast{position:fixed; left:50%; bottom:28px; transform:translate(-50%, 20px); background:#16233d; border:1px solid var(--line2); color:#eaf1ff; padding:10px 16px; border-radius:11px; font-size:13px; opacity:0; pointer-events:none; transition:.22s; z-index:80; box-shadow:0 12px 34px rgba(0,0,0,.5); max-width:90vw}
+.toast.show{opacity:1; transform:translate(-50%, 0)}
+.toast.ok{border-color:rgba(47,208,139,.5)}
+.toast.err{border-color:rgba(255,93,108,.6); color:#ffc9cf}
+
+/* login mask */
+.login-mask{position:fixed; inset:0; background:rgba(3,7,15,.8); backdrop-filter:blur(6px); display:none; align-items:center; justify-content:center; z-index:90; padding:20px}
+.login-mask.show{display:flex}
+.login-card{width:min(400px,100%); background:linear-gradient(180deg,#13203a,#0c1526); border:1px solid var(--line2); border-radius:16px; padding:24px}
+.login-card h3{margin:0 0 6px; font-size:17px}
+.login-card p{margin:0 0 14px; color:var(--muted); font-size:12.5px}
+.login-card .row{display:flex; gap:8px}
+.login-card input{flex:1}
+
+footer.foot{display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; color:var(--faint); font-size:12px; padding:6px 4px 0}
+
+/* 窄屏（<1300px）：节点表切换为两行卡片式栅格，避免横向滚动与挤压错位 */
+@media (max-width: 1300px){
+  .table-wrap{overflow-x:visible}
+  table{display:block; min-width:0; table-layout:auto}
+  colgroup, thead{display:none}
+  tbody{display:block}
+  tbody tr{display:grid; grid-template-columns:minmax(190px,1.25fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.05fr);
+    grid-template-areas:"node cpu mem disk" "node inject policy ops"; column-gap:20px; row-gap:12px;
+    padding:14px 18px; border-bottom:1px solid rgba(28,43,72,.65); align-items:start}
+  tbody tr:last-child{border-bottom:none}
+  tbody td{display:block; padding:0; border:none; overflow:visible; min-width:0}
+  td.c-node{grid-area:node; align-self:center}
+  td.c-cpu{grid-area:cpu} td.c-mem{grid-area:mem} td.c-disk{grid-area:disk}
+  td.c-inject{grid-area:inject} td.c-policy{grid-area:policy} td.c-ops{grid-area:ops}
+  .metric-sub{white-space:normal}
+}
+@media (max-width: 720px){
+  tbody tr{grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    grid-template-areas:"node node" "cpu mem" "disk inject" "policy ops"}
+}
+@media (max-width: 980px){
+  .hero{grid-template-columns:1fr}
+  .modal-stats{grid-template-columns:repeat(2,1fr)}
+  .top-right{margin-left:0; width:100%}
+  .panel-actions{margin-left:0}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">RL</div>
+      <div>
+        <div class="brand-title">Gams-Resload <span style="font-weight:500;color:var(--muted);font-size:13px">监控</span></div>
+        <div class="brand-sub">服务器 CPU / 内存水位编排 · <span id="verText">v1.0.0</span></div>
+      </div>
+    </div>
+    <div class="top-right">
+      <span class="conn" id="connBox"><i></i><span id="connText">连接中…</span></span>
+      <span class="clock" id="clockText">—</span>
+      <span class="chip" id="topChip"><span class="dot"></span><span id="topChipText">加载中…</span></span>
+      <label class="master" id="masterWrap" title="关闭后所有节点立即停止注入（跟随 / 手动均暂停）">
+        <span>总开关</span><b id="masterText">—</b>
+        <span class="switch"><input type="checkbox" id="masterChk"><span class="slider"></span></span>
+      </label>
+      <span class="user-chip" id="userChip" style="display:none">
+        <span class="user-avatar" id="userAvatar">A</span>
+        <span class="user-meta"><b id="userName">—</b><small id="userRole">—</small></span>
+      </span>
+      <button class="btn admin-only" id="btnUsers" style="display:none">用户管理</button>
+      <button class="btn" id="btnChangePwd" style="display:none">修改密码</button>
+      <button class="btn ghost" id="btnLogout" style="display:none">退出</button>
+    </div>
+  </header>
+
+  <div class="banner admin-only" id="pwdBanner" style="display:none">⚠ 当前仍在使用默认密码 <b>admin / admin</b>，请点击右上角「修改密码」尽快修改。</div>
+  <div class="banner admin-only" id="persistBanner" style="display:none"></div>
+
+  <section class="hero">
+    <div class="card">
+      <div class="card-label">在线节点</div>
+      <div class="card-main"><span id="statOnline">0</span><small>台在线</small></div>
+      <div class="card-sub" id="statNodesSub">等待 Agent 上报…</div>
+    </div>
+    <div class="card">
+      <div class="card-label">当前全局策略（跟随节点生效中）</div>
+      <div class="card-main" style="font-size:22px" id="statWindow">—</div>
+      <div class="pillrow" id="statBands"></div>
+      <div class="card-sub" id="statWindowSub">—</div>
+    </div>
+    <div class="card">
+      <div class="card-label">在线节点平均负载</div>
+      <div class="mini-metrics">
+        <div class="mini">
+          <div class="mini-top"><span>CPU</span><b id="avgCpu">—</b></div>
+          <div class="bar"><div class="fill cpu" id="avgCpuFill" style="width:0%"></div></div>
+        </div>
+        <div class="mini">
+          <div class="mini-top"><span>内存</span><b id="avgMem">—</b></div>
+          <div class="bar"><div class="fill mem" id="avgMemFill" style="width:0%"></div></div>
+        </div>
+      </div>
+      <div class="card-sub" id="statAvgSub">—</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div class="panel-title"><span class="bar-mark"></span>全局策略</div>
+      <span class="panel-hint">按时段编排 CPU / 内存目标区间，保存后立即下发到所有「跟随全局」的节点</span>
+      <div class="panel-actions">
+        <span class="save-state" id="dirtyHint">● 有未保存的修改</span>
+        <button class="btn ghost admin-only" id="btnResetPlan">恢复默认编排</button>
+        <button class="btn primary admin-only" id="btnSavePlan">保存并下发</button>
+      </div>
+    </div>
+    <div class="panel-body">
+      <div class="plan-default">
+        <div class="pd-label">默认时段 <span class="hint">未命中任何规则时使用（本例中覆盖工作日夜间与整个周末）</span></div>
+        <label class="band-edit"><span class="tag cpu">CPU</span><input class="inp num" type="number" id="dCpuMin" min="0" max="95" step="1"> <span class="dash">–</span> <input class="inp num" type="number" id="dCpuMax" min="0" max="95" step="1"> <span class="unit">%</span></label>
+        <label class="band-edit"><span class="tag mem">内存</span><input class="inp num" type="number" id="dMemMin" min="0" max="95" step="1"> <span class="dash">–</span> <input class="inp num" type="number" id="dMemMax" min="0" max="95" step="1"> <span class="unit">%</span></label>
+      </div>
+      <div class="rules" id="rules"></div>
+      <div class="plan-foot">
+        <button class="btn admin-only" id="btnAddRule">＋ 添加时段规则</button>
+        <span class="tip">规则自上而下匹配，命中第一条即生效；时间区间为 <b>左闭右开</b>，按服务器时区（Asia/Shanghai）判定；开始 &gt; 结束 表示跨夜时段（如 22:00 → 06:00）。</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div class="panel-title"><span class="bar-mark"></span>节点状态 <span class="panel-hint" id="nodesCount" style="font-weight:400"></span></div>
+      <div class="panel-actions">
+        <div class="bulk admin-only">
+          <span>批量设置</span>
+          <label class="band-edit"><span class="tag cpu">CPU</span><input class="inp num" type="number" id="bCpuMin" value="60" min="0" max="95"> <span class="dash">–</span> <input class="inp num" type="number" id="bCpuMax" value="70" min="0" max="95">%</label>
+          <label class="band-edit"><span class="tag mem">内存</span><input class="inp num" type="number" id="bMemMin" value="60" min="0" max="95"> <span class="dash">–</span> <input class="inp num" type="number" id="bMemMax" value="70" min="0" max="95">%</label>
+          <span class="bulk-sep"></span>
+          <button class="btn admin-only" id="bulkFollow" title="所有节点恢复按全局策略执行">全部跟随全局</button>
+          <button class="btn admin-only" id="bulkManual" title="用左侧区间把所有节点切为手动模式">全部手动</button>
+          <button class="btn danger admin-only" id="bulkOff" title="所有节点立即停止注入">全部停止</button>
+        </div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <colgroup>
+          <col style="width:20.5%"><col style="width:10.8%"><col style="width:12.4%"><col style="width:11.6%"><col style="width:15%"><col style="width:12.1%"><col style="width:17.6%">
+        </colgroup>
+        <thead>
+          <tr>
+            <th>节点 / 状态</th>
+            <th>CPU 使用率</th>
+            <th>内存使用率</th>
+            <th>磁盘（/）</th>
+            <th>实时注入</th>
+            <th>应用策略</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="nodeRows"></tbody>
+      </table>
+      <div id="nodesEmpty" class="empty" style="display:none">
+        <div class="big">还没有任何节点</div>
+        <div>主服务在 Linux 上启动时，第一行会自动显示「主服务」宿主机的 CPU / 内存 / 磁盘；其它节点部署 Agent 后 2 秒内出现（<code>resload agent --server=http://&lt;主服务IP&gt;:9797</code> 或 K8s DaemonSet）。</div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <span>Gams-Resload · Agent 每 2 秒上报一次；与主服务失联 90 秒后自动停止注入（fail-safe）。关闭总开关会暂停全部节点，单节点「停止」只影响该节点。</span>
+    <span id="footPrint">磁盘足迹：统计中…</span>
+  </footer>
+</div>
+
+<!-- node detail modal -->
+<div class="modal-backdrop" id="nodeModal">
+  <div class="modal-card" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title"><span id="mTitle">—</span><span class="badge follow" id="mBadge" style="display:none"></span></div>
+        <div class="modal-sub" id="mSub">—</div>
+      </div>
+      <button class="icon-btn" id="mClose" title="关闭 (Esc)">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-stats" id="mStats"></div>
+      <div class="chart-block">
+        <div class="chart-head"><span>CPU 使用率趋势（最近约 30 分钟）</span><span class="legend" id="mCpuLegend"></span></div>
+        <canvas class="chart" id="cpuChart"></canvas>
+      </div>
+      <div class="chart-block">
+        <div class="chart-head"><span>内存使用率趋势（最近约 30 分钟）</span><span class="legend" id="mMemLegend"></span></div>
+        <canvas class="chart" id="memChart"></canvas>
+      </div>
+      <div class="modal-form" id="mManualForm">
+        <div class="mf-title">手动水位区间（保存后该节点切为「手动」模式，不再跟随全局策略）</div>
+        <div class="mf-row">
+          <label class="band-edit"><span class="tag cpu">CPU</span><input class="inp num" type="number" id="mCpuMin" min="0" max="95"> <span class="dash">–</span> <input class="inp num" type="number" id="mCpuMax" min="0" max="95"> <span class="unit">%</span></label>
+          <label class="band-edit"><span class="tag mem">内存</span><input class="inp num" type="number" id="mMemMin" min="0" max="95"> <span class="dash">–</span> <input class="inp num" type="number" id="mMemMax" min="0" max="95"> <span class="unit">%</span></label>
+          <div class="mf-btns">
+            <button class="btn primary" id="mSaveManual">保存为手动</button>
+            <button class="btn" id="mFollow">跟随全局</button>
+            <button class="btn danger" id="mOff">停止注入</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- remark editor -->
+<div class="modal-backdrop" id="remarkModal">
+  <div class="modal-card" style="width:min(460px,100%)" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title">编辑备注 <span class="mSubInline" id="rmNode"></span></div>
+        <div class="modal-sub">显示在节点名后（最多 40 个字符），仅作标识，不影响调度与注入；留空保存即清除。</div>
+      </div>
+      <button class="icon-btn" id="rmClose" title="关闭 (Esc)">✕</button>
+    </div>
+    <div class="modal-body">
+      <input class="inp" id="rmInput" style="width:100%; padding:9px 11px; font-size:13.5px" maxlength="40" placeholder="例如：生产主库 / 北京机房 / 只读副本" autocomplete="off">
+      <div class="mf-btns" style="margin-top:14px">
+        <button class="btn primary" id="rmSave">保存备注</button>
+        <button class="btn" id="rmClear">清空备注</button>
+        <button class="btn ghost" id="rmCancel">取消</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 修改密码 -->
+<div class="modal-backdrop" id="pwdModal">
+  <div class="modal-card" style="width:min(440px,100%)" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title">修改密码 <span class="mSubInline" id="pwdWho"></span></div>
+        <div class="modal-sub">修改当前登录账号的密码（至少 4 位）；保存后需用新密码重新登录。</div>
+      </div>
+      <button class="icon-btn" id="pwClose" title="关闭 (Esc)">✕</button>
+    </div>
+    <div class="modal-body">
+      <label class="pf"><span>原密码</span><input class="inp" type="password" id="pwOld" autocomplete="current-password"></label>
+      <label class="pf"><span>新密码</span><input class="inp" type="password" id="pwNew" autocomplete="new-password" placeholder="至少 4 位"></label>
+      <label class="pf"><span>确认新密码</span><input class="inp" type="password" id="pwNew2" autocomplete="new-password"></label>
+      <div class="mf-btns" style="margin-top:16px">
+        <button class="btn primary" id="pwSave">保存新密码</button>
+        <button class="btn ghost" id="pwCancel">取消</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 用户管理（仅管理员） -->
+<div class="modal-backdrop" id="usersModal">
+  <div class="modal-card" style="width:min(640px,100%)" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title">用户管理</div>
+        <div class="modal-sub">管理员可调整全部配置；普通用户（只读）只能查看节点状态、趋势与当前策略，不能做任何修改。账号保存在 <code>state.json</code> 中，密码仅存加盐摘要。</div>
+      </div>
+      <button class="icon-btn" id="usClose" title="关闭 (Esc)">✕</button>
+    </div>
+    <div class="modal-body">
+      <table class="users-table">
+        <thead><tr><th>用户名</th><th>角色</th><th>创建时间</th><th style="width:146px"></th></tr></thead>
+        <tbody id="usRows"></tbody>
+      </table>
+      <div class="mf-title" style="margin:18px 0 9px; color:#cfe0ff; font-weight:600">添加用户</div>
+      <div class="mf-row" style="align-items:flex-end">
+        <label class="field"><span>用户名</span><input class="inp" id="nuName" maxlength="32" placeholder="2~32 位字母数字 _ - ." autocomplete="off"></label>
+        <label class="field"><span>初始密码</span><input class="inp" id="nuPass" maxlength="64" placeholder="至少 4 位" autocomplete="off"></label>
+        <label class="field" style="max-width:190px"><span>角色</span><select class="inp" id="nuRole"><option value="viewer">普通用户（只读）</option><option value="admin">管理员（全部权限）</option></select></label>
+        <button class="btn primary" id="nuAdd" style="flex:none">添加用户</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 重命名用户（仅管理员） -->
+<div class="modal-backdrop" id="renameModal">
+  <div class="modal-card" style="width:min(420px,100%)" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title">修改用户名 <span class="mSubInline" id="rnWho"></span></div>
+        <div class="modal-sub">仅修改登录用户名，密码与角色保持不变；当前在线会话自动迁移，无需重新登录。</div>
+      </div>
+      <button class="icon-btn" id="rnClose" title="关闭 (Esc)">✕</button>
+    </div>
+    <div class="modal-body">
+      <label class="pf"><span>新用户名</span><input class="inp" id="rnName" maxlength="32" placeholder="2~32 位字母数字 _ - ." autocomplete="off"></label>
+      <div class="mf-btns" style="margin-top:16px">
+        <button class="btn primary" id="rnSave">保存新用户名</button>
+        <button class="btn ghost" id="rnCancel">取消</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 登录 -->
+<div class="login-mask" id="loginMask">
+  <div class="login-card">
+    <div class="login-logo">
+      <span class="logo">RL</span>
+      <div><h3>Gams-Resload监控</h3></div>
+    </div>
+    <label class="pf"><span>用户名</span><input class="inp" id="loginUser" autocomplete="username" placeholder="请输入用户名"></label>
+    <label class="pf"><span>密码</span><input class="inp" id="loginPass" type="password" autocomplete="current-password" placeholder="请输入密码"></label>
+    <div class="login-err" id="loginErr"></div>
+    <button class="btn primary login-submit" id="loginBtn">登 录</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+'use strict';
+
+// ---------------------------------------------------------------- state
+const state = {
+  user: null,          // {username, role: admin|viewer}
+  defaultPwd: false,   // 管理员仍使用默认密码 admin/admin
+  data: null,
+  draft: null,          // editable copy of plan
+  dirty: false,
+  lastPlanJson: '',
+  conn: null,
+  modalNode: null,
+  histSamples: [],
+  histApplied: null,
+  histTimer: null,
+  polling: false,
+  modalInputsFilled: false,
+  hashHandled: false,
+  remarkNode: null,
+  editUser: null,
+};
+
+function canEdit(){ return !!(state.user && state.user.role === 'admin'); }
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clone = o => JSON.parse(JSON.stringify(o));
+const DAY_CN = ['一','二','三','四','五','六','日'];
+
+function fmtBytes(n){
+  n = Number(n) || 0;
+  if (n >= 1099511627776) return (n/1099511627776).toFixed(2) + ' TB';
+  if (n >= 1073741824) return (n/1073741824).toFixed(1) + ' GB';
+  if (n >= 1048576) return (n/1048576).toFixed(0) + ' MB';
+  return Math.round(n/1024) + ' KB';
+}
+function fmtPct(v, digits){ v = Number(v); if (!isFinite(v)) return '—'; return v.toFixed(digits == null ? 1 : digits) + '%'; }
+function fmtDur(ms){
+  const s = Math.max(0, Math.round(ms/1000));
+  if (s < 60) return s + ' 秒';
+  if (s < 3600) return Math.floor(s/60) + ' 分 ' + (s%60) + ' 秒';
+  return (s/3600).toFixed(1) + ' 小时';
+}
+function bandText(b){ return b ? `${b.min}–${b.max}%` : '—'; }
+function hm(t){ const d = new Date(t); const p = n => String(n).padStart(2,'0'); return p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds()); }
+
+let toastTimer = null;
+function toast(msg, type){
+  const el = $('toast');
+  el.textContent = msg;
+  el.className = 'toast show ' + (type || '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = 'toast ' + (type || ''); }, 3200);
+}
+
+// ---------------------------------------------------------------- api
+async function api(path, opts){
+  opts = opts || {};
+  const headers = { 'Content-Type': 'application/json' };
+  let resp;
+  try {
+    resp = await fetch(path, { method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined, cache: 'no-store' });
+  } catch (e) {
+    setConn(false);
+    throw new Error('无法连接主服务');
+  }
+  let data = null;
+  const text = await resp.text();
+  try { data = text ? JSON.parse(text) : null; } catch (e) {}
+  if (resp.status === 401) {
+    showLogin('未登录或登录已过期，请重新登录');
+    throw new Error((data && data.error) || '未登录或登录已过期，请重新登录');
+  }
+  if (!resp.ok || (data && data.ok === false)) {
+    throw new Error((data && data.error) || ('HTTP ' + resp.status));
+  }
+  setConn(true);
+  if (data && data.warning) toast(data.warning, 'err');
+  return data;
+}
+function setConn(ok){
+  if (state.conn === ok) return;
+  state.conn = ok;
+  const box = $('connBox');
+  box.classList.toggle('bad', !ok);
+  $('connText').textContent = ok ? '已连接' : '连接中断，重试中…';
+}
+
+// ---------------------------------------------------------------- top + hero
+function renderTop(){
+  const d = state.data; if (!d) return;
+  $('verText').textContent = 'v' + d.version;
+  $('clockText').textContent = '服务器时间 ' + d.nowText + ' · ' + d.weekday;
+  const chip = $('topChip'), txt = $('topChipText');
+  if (!d.masterEnabled) {
+    chip.className = 'chip warn';
+    txt.textContent = '总开关已关闭 · 全部节点停止注入';
+  } else {
+    chip.className = 'chip';
+    txt.textContent = `${d.current.label} · CPU ${bandText(d.current.cpu)} · 内存 ${bandText(d.current.mem)}`;
+  }
+  $('masterChk').checked = !!d.masterEnabled;
+  $('masterText').textContent = d.masterEnabled ? '运行中' : '已暂停';
+  $('masterText').style.color = d.masterEnabled ? '#9df0cb' : '#ffd58a';
+  const fp = d.footprint;
+  if (fp) {
+    const sizeTxt = fp.stateFileBytes < 10240 ? fp.stateFileBytes + ' B' : fmtBytes(fp.stateFileBytes);
+    const size = fp.persistEnabled ? 'state.json ' + sizeTxt : '未启用持久化';
+    $('footPrint').textContent = `磁盘足迹：${size}（整文件覆盖写、不追加）· 历史曲线 ${fp.historyPoints} 点仅驻内存 · 日志仅 stdout，由容器运行时轮转`;
+  }
+}
+
+function renderHero(){
+  const d = state.data; if (!d) return;
+  const nodes = d.nodes || [];
+  const online = nodes.filter(n => n.online);
+  $('statOnline').textContent = online.length;
+  $('statNodesSub').textContent = nodes.length ? '离线节点自动隐藏，重新上报后 2 秒内恢复显示 · 点击节点行查看趋势' : '等待 Agent 上报…';
+
+  const ev = d.current;
+  $('statWindow').textContent = ev.label;
+  $('statBands').innerHTML = `<span class="pill">CPU ${bandText(ev.cpu)}</span><span class="pill mem">内存 ${bandText(ev.mem)}</span>`;
+  const isPeak = ev.index >= 0;
+  const def = d.plan.default;
+  $('statWindowSub').innerHTML = isPeak
+    ? `命中时段规则 #${ev.index + 1}；其余时间与周末回落至默认 <b>CPU ${bandText(def.cpu)} / 内存 ${bandText(def.mem)}</b>`
+    : `未命中任何时段规则，使用默认区间（工作日 08:00–20:00 以外的时段与周末）`;
+
+  if (!online.length) {
+    $('avgCpu').textContent = '—'; $('avgMem').textContent = '—';
+    $('avgCpuFill').style.width = '0%'; $('avgMemFill').style.width = '0%';
+    $('statAvgSub').textContent = '暂无在线节点数据';
+    return;
+  }
+  const avgCpu = online.reduce((s, n) => s + n.cpu, 0) / online.length;
+  const avgMem = online.reduce((s, n) => s + n.memPct, 0) / online.length;
+  $('avgCpu').textContent = fmtPct(avgCpu);
+  $('avgMem').textContent = fmtPct(avgMem);
+  $('avgCpuFill').style.width = Math.min(100, avgCpu) + '%';
+  $('avgMemFill').style.width = Math.min(100, avgMem) + '%';
+  $('avgCpuFill').className = 'fill ' + (avgCpu > 80 ? 'hot' : avgCpu > 70 ? 'warn' : 'cpu');
+  $('avgMemFill').className = 'fill ' + (avgMem > 85 ? 'hot' : avgMem > 70 ? 'warn' : 'mem');
+  $('statAvgSub').textContent = `基于 ${online.length} 台在线节点的最近一次上报均值`;
+}
+
+// ---------------------------------------------------------------- plan editor
+function renderPlan(){
+  const p = state.draft; if (!p) return;
+  state.lastPlanJson = JSON.stringify(p);
+  const setVal = (id, v) => { const el = $(id); if (document.activeElement !== el) el.value = v; };
+  setVal('dCpuMin', p.default.cpu.min); setVal('dCpuMax', p.default.cpu.max);
+  setVal('dMemMin', p.default.mem.min); setVal('dMemMax', p.default.mem.max);
+  renderRules();
+  updateDirtyHint();
+}
+function updateDirtyHint(){ $('dirtyHint').classList.toggle('show', state.dirty); }
+function markDirty(){ state.dirty = true; updateDirtyHint(); }
+
+function ruleRow(r, i){
+  const admin = canEdit();
+  const dis = admin ? '' : 'disabled';
+  const del = admin ? `<button type="button" class="icon-btn del" data-del="${i}" title="删除该时段">✕</button>` : '';
+  const days = [1,2,3,4,5,6,7].map(d =>
+    `<button type="button" class="day-btn ${r.days.indexOf(d) >= 0 ? 'on' : ''}" data-day="${d}" data-idx="${i}" title="周${DAY_CN[d-1]}" ${dis}>${DAY_CN[d-1]}</button>`).join('');
+  return `<div class="rule-row" data-idx="${i}">
+    <div class="rule-no">#${i+1}</div>
+    <div class="day-group">${days}</div>
+    <div class="time-group">
+      <input type="time" class="inp time" data-f="start" value="${esc(r.start)}" ${dis}>
+      <span class="tilde">→</span>
+      <input type="time" class="inp time" data-f="end" value="${esc(r.end)}" ${dis}>
+    </div>
+    <div class="band-group"><span class="tag cpu">CPU</span><input type="number" class="inp num" data-f="cpuMin" value="${r.cpu.min}" min="0" max="95" ${dis}><span class="dash">–</span><input type="number" class="inp num" data-f="cpuMax" value="${r.cpu.max}" min="0" max="95" ${dis}><span class="unit">%</span></div>
+    <div class="band-group"><span class="tag mem">内存</span><input type="number" class="inp num" data-f="memMin" value="${r.mem.min}" min="0" max="95" ${dis}><span class="dash">–</span><input type="number" class="inp num" data-f="memMax" value="${r.mem.max}" min="0" max="95" ${dis}><span class="unit">%</span></div>
+    ${del}
+  </div>`;
+}
+function renderRules(){
+  const rules = state.draft.rules || [];
+  const wrap = $('rules');
+  if (!rules.length) {
+    wrap.innerHTML = '<div class="rules-empty">当前没有任何时段规则，所有时间都使用默认区间。点击下方「添加时段规则」创建，例如：工作日 08:00 → 20:00，CPU 60–70% / 内存 60–70%。</div>';
+    return;
+  }
+  wrap.innerHTML = rules.map(ruleRow).join('');
+}
+
+function validateDraft(p){
+  const chk = (name, b) => {
+    const mn = Number(b.min), mx = Number(b.max);
+    if (!isFinite(mn) || !isFinite(mx)) return `${name}区间不是有效数字`;
+    if (mn < 0 || mx > 95) return `${name}区间需在 0% ~ 95% 之间`;
+    if (mn > mx) return `${name}区间的下限不能大于上限`;
+    return null;
+  };
+  let err;
+  if ((err = chk('默认 CPU ', p.default.cpu))) return err;
+  if ((err = chk('默认内存 ', p.default.mem))) return err;
+  for (let i = 0; i < p.rules.length; i++) {
+    const r = p.rules[i];
+    if (!r.days || !r.days.length) return `第 ${i+1} 条规则未选择生效日期`;
+    if (!r.start || !r.end) return `第 ${i+1} 条规则时间未填写完整`;
+    if (r.start === r.end) return `第 ${i+1} 条规则的开始与结束时间不能相同`;
+    if ((err = chk(`第 ${i+1} 条规则 CPU `, r.cpu))) return err;
+    if ((err = chk(`第 ${i+1} 条规则内存 `, r.mem))) return err;
+  }
+  return null;
+}
+
+// default band inputs
+function bindDefaultBand(ids, path){
+  const [mnId, mxId] = ids;
+  $(mnId).addEventListener('input', () => { state.draft[path].min = Number($(mnId).value); markDirty(); });
+  $(mxId).addEventListener('input', () => { state.draft[path].max = Number($(mxId).value); markDirty(); });
+}
+bindDefaultBand(['dCpuMin','dCpuMax'], 'default.cpu');
+bindDefaultBand(['dMemMin','dMemMax'], 'default.mem');
+
+// rules: delegated events
+$('rules').addEventListener('click', e => {
+  const dayBtn = e.target.closest('.day-btn');
+  if (dayBtn) {
+    const idx = Number(dayBtn.dataset.idx), day = Number(dayBtn.dataset.day);
+    const days = state.draft.rules[idx].days;
+    const at = days.indexOf(day);
+    if (at >= 0) days.splice(at, 1); else { days.push(day); days.sort((a, b) => a - b); }
+    markDirty(); renderRules();
+    return;
+  }
+  const del = e.target.closest('.del');
+  if (del) {
+    state.draft.rules.splice(Number(del.dataset.del), 1);
+    markDirty(); renderRules();
+  }
+});
+function onRuleInput(e){
+  const inp = e.target.closest('input[data-f]');
+  if (!inp) return;
+  const row = inp.closest('.rule-row');
+  const r = state.draft.rules[Number(row.dataset.idx)];
+  if (!r) return;
+  const f = inp.dataset.f;
+  if (f === 'start' || f === 'end') r[f] = inp.value;
+  else if (f === 'cpuMin') r.cpu.min = Number(inp.value);
+  else if (f === 'cpuMax') r.cpu.max = Number(inp.value);
+  else if (f === 'memMin') r.mem.min = Number(inp.value);
+  else if (f === 'memMax') r.mem.max = Number(inp.value);
+  markDirty();
+}
+$('rules').addEventListener('input', onRuleInput);
+$('rules').addEventListener('change', e => { if (e.target.matches('input[type=time]')) onRuleInput(e); });
+
+$('btnAddRule').addEventListener('click', () => {
+  state.draft.rules.push({ days: [1,2,3,4,5], start: '08:00', end: '20:00', cpu: { min: 60, max: 70 }, mem: { min: 60, max: 70 } });
+  markDirty(); renderRules();
+});
+
+$('btnSavePlan').addEventListener('click', async () => {
+  const err = validateDraft(state.draft);
+  if (err) { toast(err, 'err'); return; }
+  const btn = $('btnSavePlan');
+  btn.disabled = true;
+  try {
+    const res = await api('/api/plan', { method: 'POST', body: state.draft });
+    state.draft = clone(res.plan);
+    state.dirty = false;
+    renderPlan();
+    toast('全局策略已保存并开始下发', 'ok');
+    poll();
+  } catch (e) { toast(e.message || '保存失败', 'err'); }
+  finally { btn.disabled = false; }
+});
+
+$('btnResetPlan').addEventListener('click', async () => {
+  if (!confirm('恢复为默认编排？\n\n· 工作日 08:00–20:00：CPU 60–70%，内存 60–70%\n· 其余时间与周末：CPU 40–50%，内存 40–50%')) return;
+  try {
+    const res = await api('/api/plan/reset', { method: 'POST', body: {} });
+    state.draft = clone(res.plan);
+    state.dirty = false;
+    renderPlan();
+    toast('已恢复默认编排并下发', 'ok');
+    poll();
+  } catch (e) { toast(e.message || '操作失败', 'err'); }
+});
+
+// master switch
+$('masterChk').addEventListener('change', async () => {
+  const enabled = $('masterChk').checked;
+  try {
+    await api('/api/master', { method: 'POST', body: { enabled } });
+    toast(enabled ? '总开关已开启，节点恢复按策略注入' : '总开关已关闭，全部节点停止注入', 'ok');
+    poll();
+  } catch (e) { $('masterChk').checked = !enabled; toast(e.message || '操作失败', 'err'); }
+});
+
+// ---------------------------------------------------------------- nodes table
+function levelClass(pct, kind){
+  if (pct > 85) return 'hot';
+  if (pct > 70) return 'warn';
+  return kind;
+}
+function barHtml(pct, kind, band){
+  const p = Math.max(0, Math.min(100, Number(pct) || 0));
+  let bandHtml = '';
+  if (band && (band.max > 0 || band.min > 0)) {
+    const l = Math.max(0, Math.min(100, band.min));
+    const w = Math.max(0, Math.min(100, band.max) - l);
+    bandHtml = `<div class="band" style="left:${l}%;width:${w}%" title="目标区间 ${band.min}–${band.max}%"></div>`;
+  }
+  return `<div class="bar">${bandHtml}<div class="fill ${levelClass(p, kind)}" style="width:${p}%"></div></div>`;
+}
+
+function nodeRow(n){
+  const ap = n.applied || {};
+  const isMaster = n.role === 'master';          // 主服务所在的宿主机（永远排第一行）
+  const selfOnly = n.source === 'self';          // 主服务自监控：本机没跑 Agent，仅展示资源，不注入
+  const remark = (n.remark || '').trim();        // 用户自定义备注（显示在节点名后，可点击编辑）
+  const admin = canEdit();                       // 只读用户：所有可写入口置灰/移除
+  const bands = !selfOnly && ap.mode === 'bands';
+  const cpuBand = bands ? ap.cpu : null;
+  const memBand = bands ? ap.mem : null;
+  const disks = n.disks || [];
+  const root = disks[0] || { mount: '/', total: 0, used: 0, percent: 0 };
+  const extra = disks.slice(1);
+  const extraTitle = extra.map(d => `${d.mount}  ${fmtPct(d.percent)}  (${fmtBytes(d.used)} / ${fmtBytes(d.total)})`).join('\n');
+  const mode = (n.policy && n.policy.mode) || 'follow';
+
+  let badgeCls, badgeLabel, badgeSub;
+  if (selfOnly) { badgeCls = 'selfmon'; badgeLabel = '仅监控'; badgeSub = '主服务自监控\n本机未运行 Agent'; }
+  else if (!n.online) { badgeCls = 'offline'; badgeLabel = '离线'; badgeSub = '最后上报 ' + hm(n.lastSeen); }
+  else if (!state.data.masterEnabled) { badgeCls = 'master'; badgeLabel = '全局暂停'; badgeSub = '总开关已关闭'; }
+  else if (ap.mode === 'bands' && ap.policy === 'manual') { badgeCls = 'manual'; badgeLabel = '手动设定'; badgeSub = `CPU ${bandText(ap.cpu)}\n内存 ${bandText(ap.mem)}`; }
+  else if (ap.mode === 'bands') { badgeCls = 'follow'; badgeLabel = ap.label || '跟随全局'; badgeSub = `CPU ${bandText(ap.cpu)}\n内存 ${bandText(ap.mem)}`; }
+  else { badgeCls = 'off'; badgeLabel = ap.label || '已停止注入'; badgeSub = '当前不注入 CPU / 内存'; }
+
+  let inject;
+  if (selfOnly) {
+    inject = `<div class="inject-off">仅监控（本机未运行 Agent）</div><div class="inject-sub">在本机启动同名 Agent 后自动升级为可调度</div>`;
+  } else if (!n.online) {
+    inject = `<div class="inject-off">节点离线</div>`;
+  } else if (bands) {
+    const dutyPct = ((n.agent && n.agent.duty) || 0) * 100;
+    const allocMB = (n.agent && n.agent.allocMB) || 0;
+    const capMB = (n.agent && n.agent.capMB) || 0;
+    const notes = [];
+    if (n.agent && n.agent.note) notes.push(n.agent.note);
+    if (n.agent && n.agent.swapMB > 0) notes.push(`宿主机启用了 Swap（${fmtBytes(n.agent.swapMB * 1048576)}），注入的内存可能被换出到磁盘；建议关闭 swap 或设置 vm.swappiness=0`);
+    const note = notes.length ? `<div class="inject-sub warn" title="${esc(notes.join('；'))}">⚠ ${esc(notes[0])}</div>` : '';
+    const capNote = capMB ? '，上限 ' + fmtBytes(capMB * 1048576) : '';
+    inject = `<div class="inject-line" title="CPU 燃烧占空比 ${dutyPct.toFixed(0)}%（等效占用整机 CPU 约 ${dutyPct.toFixed(0)}%），内存块 ${fmtBytes(allocMB * 1048576)}">CPU <b>${dutyPct.toFixed(0)}%</b> · 内存块 <b>${fmtBytes(allocMB * 1048576)}</b></div>
+              <div class="inject-sub" title="控制器目标与上限：目标 CPU ${fmtPct(n.agent && n.agent.targetCPU, 0)}，内存 ${fmtPct(n.agent && n.agent.targetMem, 0)}${capNote}">目标 CPU ${fmtPct(n.agent && n.agent.targetCPU, 0)} · 内存 ${fmtPct(n.agent && n.agent.targetMem, 0)}</div>${note}`;
+  } else {
+    inject = `<div class="inject-off">未注入（空闲）</div><div class="inject-sub">Agent 在线，等待指令</div>`;
+  }
+
+  const cpuPct = Number(n.cpu) || 0;
+  const memPct = Number(n.memPct) || 0;
+  const diskPct = Number(root.percent) || 0;
+  const btn = (act, label, cls) => `<button type="button" class="seg-btn ${cls || ''}" data-act="${act}" data-node="${esc(n.node)}">${label}</button>`;
+  const modeLabel = { follow: '跟随全局', manual: '手动', off: '停止' }[mode] || mode;
+  const modeCell = selfOnly
+    ? `<span class="seg-muted" title="主服务宿主行默认仅监控；在本机启动同名 Agent（resload agent --server=http://127.0.0.1:9797）后可按策略调度">仅监控</span>`
+    : admin
+      ? `<div class="seg" role="group">
+        ${btn('follow', '跟随', mode === 'follow' ? 'on' : '')}
+        ${btn('manual', '手动', mode === 'manual' ? 'on manual' : '')}
+        ${btn('off', '停止', mode === 'off' ? 'on stop' : '')}
+      </div>`
+      : `<span class="seg-muted" style="cursor:default" title="只读用户仅可查看，无权修改">${modeLabel}</span>`;
+  const stateExtra = n.online ? (selfOnly ? '主服务自监控' : '刚刚上报') : fmtDur((state.data.now || Date.now()) - (n.lastSeen || 0)) + '前';
+
+  return `<tr data-node="${esc(n.node)}">
+    <td class="c-node">
+      <div class="node-name"><span class="node-dot"></span><span class="nm" title="${esc(n.node)}">${esc(n.node)}</span>${isMaster ? '<span class="role-badge" title="主服务所在的宿主机">主服务</span>' : ''}${remark ? (admin ? `<span class="node-remark" data-act="remark" data-node="${esc(n.node)}" title="备注（点击编辑）：${esc(remark)}">${esc(remark)}</span>` : `<span class="node-remark" style="cursor:default" title="备注：${esc(remark)}">${esc(remark)}</span>`) : ''}${admin ? `<button type="button" class="remark-edit" data-act="remark" data-node="${esc(n.node)}" title="${remark ? '编辑备注' : '添加备注'}" aria-label="编辑备注">✎</button>` : ''}</div>
+      <div class="node-state"><span class="status ${n.online ? 'on' : 'off'}"><span class="led"></span>${n.online ? '在线' : '离线'}</span><span class="ns-extra">· ${esc(stateExtra)}</span></div>
+      <div class="node-sub">${esc(n.ip || '—')}${n.hostname && n.hostname !== n.node ? ' · ' + esc(n.hostname) : ''}</div>
+    </td>
+    <td class="c-cpu">
+      <div class="metric-top"><span class="metric-val">${fmtPct(cpuPct)}</span>${cpuBand ? `<span class="metric-band">目标 ${bandText(cpuBand)}</span>` : ''}</div>
+      ${barHtml(cpuPct, 'cpu', cpuBand)}
+      <div class="metric-sub">${n.cores ? n.cores + ' 核' : '—'}</div>
+    </td>
+    <td class="c-mem">
+      <div class="metric-top"><span class="metric-val">${fmtPct(memPct)}</span>${memBand ? `<span class="metric-band">目标 ${bandText(memBand)}</span>` : ''}</div>
+      ${barHtml(memPct, 'mem', memBand)}
+      <div class="metric-sub">${fmtBytes(n.memUsed)} / ${fmtBytes(n.memTotal)}</div>
+    </td>
+    <td class="c-disk">
+      ${root.total > 0 ? `<div class="metric-top"><span class="metric-val">${fmtPct(diskPct)}</span><span class="metric-band"${extra.length ? ` title="${esc(extraTitle)}" style="cursor:help"` : ''}>${esc(root.mount || '/')}${extra.length ? ` · +${extra.length} 盘` : ''}</span></div>
+      ${barHtml(diskPct, 'disk', null)}
+      <div class="metric-sub">${fmtBytes(root.used)} / ${fmtBytes(root.total)}</div>`
+      : `<div class="metric-top"><span class="metric-val" style="color:var(--faint)">—</span></div><div class="metric-sub">未获取到磁盘信息</div>`}
+    </td>
+    <td class="c-inject">${inject}</td>
+    <td class="c-policy">
+      <span class="badge ${badgeCls}">${esc(badgeLabel)}</span>
+      <div class="badge-sub">${esc(badgeSub).replace(/\n/g, '<br>')}</div>
+    </td>
+    <td class="c-ops">
+      <div class="ops-row">${modeCell}
+        <button type="button" class="btn" data-act="chart" data-node="${esc(n.node)}" style="padding:5px 10px">曲线</button>
+      </div>
+    </td>
+  </tr>`;
+}
+
+function renderNodes(){
+  const d = state.data; if (!d) return;
+  const nodes = d.nodes || [];
+  $('nodeRows').innerHTML = nodes.map(nodeRow).join('');
+  $('nodesEmpty').style.display = nodes.length ? 'none' : '';
+  $('nodesCount').textContent = nodes.length ? `（共 ${nodes.length} 台，在线 ${nodes.filter(n => n.online).length} 台）` : '';
+}
+
+async function setNodePolicy(node, body, okMsg){
+  try {
+    await api('/api/nodes/' + encodeURIComponent(node) + '/policy', { method: 'POST', body });
+    toast(okMsg || '已更新', 'ok');
+    poll();
+  } catch (e) { toast(e.message || '操作失败', 'err'); }
+}
+
+$('nodeRows').addEventListener('click', e => {
+  const btn = e.target.closest('[data-act]');
+  if (!btn) {
+    const row = e.target.closest('tr[data-node]');
+    if (row) openNode(row.dataset.node);
+    return;
+  }
+  const node = btn.dataset.node, act = btn.dataset.act;
+  if (act === 'remark') { e.stopPropagation(); openRemarkEditor(node); return; }
+  if (act === 'follow') setNodePolicy(node, { mode: 'follow', cpu: { min: 0, max: 0 }, mem: { min: 0, max: 0 } }, `节点 ${node} 已恢复跟随全局策略`);
+  else if (act === 'off') setNodePolicy(node, { mode: 'off', cpu: { min: 0, max: 0 }, mem: { min: 0, max: 0 } }, `节点 ${node} 已停止注入`);
+  else if (act === 'manual' || act === 'chart') openNode(node);
+});
+
+// bulk actions
+function readBulkBands(){
+  const b = {
+    cpu: { min: Number($('bCpuMin').value), max: Number($('bCpuMax').value) },
+    mem: { min: Number($('bMemMin').value), max: Number($('bMemMax').value) },
+  };
+  for (const [name, band] of [['CPU ', b.cpu], ['内存 ', b.mem]]) {
+    if (!isFinite(band.min) || !isFinite(band.max)) return { err: name + '区间不是有效数字' };
+    if (band.min < 0 || band.max > 95) return { err: name + '区间需在 0% ~ 95% 之间' };
+    if (band.min > band.max) return { err: name + '区间下限不能大于上限' };
+  }
+  return b;
+}
+async function bulkPolicy(mode){
+  let body = { mode };
+  if (mode === 'manual') {
+    const b = readBulkBands();
+    if (b.err) { toast(b.err, 'err'); return; }
+    body.cpu = b.cpu; body.mem = b.mem;
+    if (!confirm(`将所有节点切为手动模式？\nCPU ${b.cpu.min}–${b.cpu.max}%，内存 ${b.mem.min}–${b.mem.max}%`)) return;
+  }
+  if (mode === 'off' && !confirm('确定让所有节点立即停止注入 CPU / 内存吗？')) return;
+  try {
+    const res = await api('/api/nodes/policy', { method: 'POST', body });
+    const names = (res.affected || []).join(', ') || '无';
+    const label = mode === 'follow' ? '全部跟随全局策略' : mode === 'manual' ? '全部切为手动模式' : '全部停止注入';
+    toast(`${label}（${(res.affected || []).length} 台）`, 'ok');
+    poll();
+  } catch (e) { toast(e.message || '操作失败', 'err'); }
+}
+$('bulkFollow').addEventListener('click', () => bulkPolicy('follow'));
+$('bulkManual').addEventListener('click', () => bulkPolicy('manual'));
+$('bulkOff').addEventListener('click', () => bulkPolicy('off'));
+
+// ---------------------------------------------------------------- node modal + charts
+function findNode(name){
+  return (state.data && state.data.nodes || []).find(n => n.node === name) || null;
+}
+
+function openNode(name){
+  const n = findNode(name);
+  if (!n) { toast('节点不存在', 'err'); return; }
+  state.modalNode = name;
+  state.histSamples = [];
+  state.histApplied = n.applied;
+  state.modalInputsFilled = false;
+
+  // prefill manual bands: policy manual → its bands; follow → current applied or current global
+  let cpu, mem;
+  if (n.policy && n.policy.mode === 'manual') { cpu = n.policy.cpu; mem = n.policy.mem; }
+  else if (n.applied && n.applied.mode === 'bands') { cpu = n.applied.cpu; mem = n.applied.mem; }
+  else if (state.data && state.data.current) { cpu = state.data.current.cpu; mem = state.data.current.mem; }
+  else { cpu = { min: 60, max: 70 }; mem = { min: 60, max: 70 }; }
+  $('mCpuMin').value = cpu.min; $('mCpuMax').value = cpu.max;
+  $('mMemMin').value = mem.min; $('mMemMax').value = mem.max;
+  $('mTitle').textContent = name;
+  $('mSub').textContent = `${n.ip || '—'} · ${n.cores || '?'} 核${n.hostname ? ' · 主机名 ' + n.hostname : ''}`;
+
+  $('nodeModal').classList.add('show');
+  refreshModal();
+  clearInterval(state.histTimer);
+  state.histTimer = setInterval(refreshModal, 2000);
+}
+
+function closeModal(){
+  $('nodeModal').classList.remove('show');
+  state.modalNode = null;
+  clearInterval(state.histTimer);
+  state.histTimer = null;
+}
+$('mClose').addEventListener('click', closeModal);
+$('nodeModal').addEventListener('mousedown', e => { if (e.target === $('nodeModal')) closeModal(); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if ($('pwdModal').classList.contains('show')) { closePwdModal(); return; }
+  if ($('usersModal').classList.contains('show')) { closeUsersModal(); return; }
+  if ($('renameModal').classList.contains('show')) { closeRenameModal(); return; }
+  if ($('remarkModal').classList.contains('show')) { closeRemarkEditor(); return; }
+  if ($('nodeModal').classList.contains('show')) closeModal();
+});
+
+async function refreshModal(){
+  const name = state.modalNode; if (!name) return;
+  const n = findNode(name);
+  try {
+    const res = await api('/api/nodes/' + encodeURIComponent(name) + '/history');
+    state.histSamples = res.samples || [];
+    state.histApplied = res.applied || (n && n.applied) || null;
+    if (n) {
+      const selfOnly = n.source === 'self';
+      const form = $('mManualForm');
+      if (form) form.style.display = (selfOnly || !canEdit()) ? 'none' : '';
+      $('mStats').innerHTML = `
+        <div class="mstat"><div class="k">CPU 使用率</div><div class="v">${fmtPct(n.cpu)}</div><div class="s">${selfOnly ? '主服务自监控' : '目标 ' + ((n.applied && n.applied.mode === 'bands') ? bandText(n.applied.cpu) : '未注入')}</div></div>
+        <div class="mstat"><div class="k">内存使用率</div><div class="v">${fmtPct(n.memPct)}</div><div class="s">${fmtBytes(n.memUsed)} / ${fmtBytes(n.memTotal)}</div></div>
+        <div class="mstat"><div class="k">磁盘（/）</div><div class="v">${fmtPct(n.disks && n.disks[0] ? n.disks[0].percent : 0)}</div><div class="s">${n.disks && n.disks[0] ? fmtBytes(n.disks[0].used) + ' / ' + fmtBytes(n.disks[0].total) : '—'}</div></div>
+        <div class="mstat"><div class="k">实时注入</div><div class="v">${((n.agent && n.agent.duty) || 0) * 100 >= 0.5 ? '燃烧 ' + (((n.agent.duty) || 0) * 100).toFixed(0) + '%' : '空闲'}</div><div class="s">内存块 ${fmtBytes(((n.agent && n.agent.allocMB) || 0) * 1048576)} · ${(n.applied && n.applied.mode === 'bands') ? '生效中' : '未注入'}</div></div>`;
+      const badge = $('mBadge');
+      if (selfOnly) {
+        badge.style.display = '';
+        badge.className = 'badge selfmon';
+        badge.textContent = '仅监控 · 未运行 Agent';
+      } else if (n.applied) {
+        badge.style.display = '';
+        const cls = !n.online ? 'offline' : (n.applied.mode !== 'bands' ? (n.applied.policy === 'master-off' ? 'master' : 'off') : (n.applied.policy === 'manual' ? 'manual' : 'follow'));
+        badge.className = 'badge ' + cls;
+        badge.textContent = n.online ? (n.applied.label || '—') : '离线';
+      }
+      $('mSub').textContent = `${n.ip || '—'} · ${n.cores || '?'} 核${n.hostname ? ' · 主机名 ' + n.hostname : ''}${n.role === 'master' ? ' · 主服务宿主' : ''} · ${selfOnly ? '主服务自监控' : '最后上报 ' + hm(n.lastSeen)}`;
+    }
+    drawCharts();
+  } catch (e) { /* modal poll errors are silent; top bar shows connection state */ }
+}
+
+function drawCharts(){
+  const ap = state.histApplied;
+  const bands = ap && ap.mode === 'bands';
+  drawLineChart($('cpuChart'), state.histSamples, 'cpu', '76,141,255', bands ? ap.cpu : null);
+  drawLineChart($('memChart'), state.histSamples, 'mem', '47,208,139', bands ? ap.mem : null);
+  const last = state.histSamples.length ? state.histSamples[state.histSamples.length - 1] : null;
+  $('mCpuLegend').textContent = bands ? `当前 ${last ? fmtPct(last.cpu) : '—'} · 目标区间 ${bandText(ap.cpu)}（阴影）` : (last ? `当前 ${fmtPct(last.cpu)} · 未注入` : '等待数据');
+  $('mMemLegend').textContent = bands ? `当前 ${last ? fmtPct(last.mem) : '—'} · 目标区间 ${bandText(ap.mem)}（阴影）` : (last ? `当前 ${fmtPct(last.mem)} · 未注入` : '等待数据');
+}
+
+const HIST_CAP = 900;
+function drawLineChart(canvas, samples, field, rgb, band){
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = canvas.clientWidth || 720, cssH = canvas.clientHeight || 168;
+  if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  const padL = 42, padR = 14, padT = 10, padB = 22;
+  const W = cssW - padL - padR, H = cssH - padT - padB;
+  const y = v => padT + H * (1 - Math.max(0, Math.min(100, v)) / 100);
+
+  // horizontal grid
+  ctx.font = '11px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'right';
+  for (const v of [0, 25, 50, 75, 100]) {
+    ctx.strokeStyle = 'rgba(140,165,210,.12)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(padL, y(v) + 0.5); ctx.lineTo(padL + W, y(v) + 0.5); ctx.stroke();
+    ctx.fillStyle = 'rgba(140,165,210,.62)';
+    ctx.fillText(v + '%', padL - 8, y(v));
+  }
+
+  if (!samples || samples.length < 2) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(140,165,210,.65)';
+    ctx.fillText('正在采集数据，2 秒后开始绘制…', padL + W / 2, padT + H / 2);
+    return;
+  }
+
+  // target band shading
+  if (band) {
+    const top = y(band.max), bottom = y(band.min);
+    ctx.fillStyle = `rgba(${rgb},.10)`;
+    ctx.fillRect(padL, top, W, bottom - top);
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = `rgba(${rgb},.55)`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, top + 0.5); ctx.lineTo(padL + W, top + 0.5);
+    ctx.moveTo(padL, bottom + 0.5); ctx.lineTo(padL + W, bottom + 0.5);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  const N = HIST_CAP;
+  const n = Math.min(samples.length, N);
+  // x maps sample index (0..n-1) to the rightmost part of the window
+  const x = i => padL + W * (i + (N - n)) / (N - 1);
+
+  // area + line
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const v = Number(samples[samples.length - n + i][field]) || 0;
+    if (i === 0) ctx.moveTo(x(i), y(v)); else ctx.lineTo(x(i), y(v));
+  }
+  const grad = ctx.createLinearGradient(0, padT, 0, padT + H);
+  grad.addColorStop(0, `rgba(${rgb},.26)`);
+  grad.addColorStop(1, `rgba(${rgb},.01)`);
+  ctx.save();
+  ctx.lineTo(x(n - 1), padT + H);
+  ctx.lineTo(x(0), padT + H);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.restore();
+
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const v = Number(samples[samples.length - n + i][field]) || 0;
+    if (i === 0) ctx.moveTo(x(i), y(v)); else ctx.lineTo(x(i), y(v));
+  }
+  ctx.strokeStyle = `rgb(${rgb})`;
+  ctx.lineWidth = 2;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  // last point
+  const lv = Number(samples[samples.length - 1][field]) || 0;
+  const lx = x(n - 1), ly = y(lv);
+  ctx.beginPath(); ctx.arc(lx, ly, 8, 0, Math.PI * 2); ctx.fillStyle = `rgba(${rgb},.22)`; ctx.fill();
+  ctx.beginPath(); ctx.arc(lx, ly, 3.2, 0, Math.PI * 2); ctx.fillStyle = `rgb(${rgb})`; ctx.fill();
+  ctx.strokeStyle = 'rgba(8,14,27,.9)'; ctx.lineWidth = 1.5; ctx.stroke();
+
+  // time labels
+  ctx.fillStyle = 'rgba(140,165,210,.62)';
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  const firstVisible = samples[samples.length - n];
+  ctx.fillText(hm(firstVisible.t || Date.now()), padL, padT + H + 6);
+  ctx.textAlign = 'right';
+  ctx.fillText('现在', padL + W, padT + H + 6);
+}
+
+$('mSaveManual').addEventListener('click', async () => {
+  const name = state.modalNode; if (!name) return;
+  const cpu = { min: Number($('mCpuMin').value), max: Number($('mCpuMax').value) };
+  const mem = { min: Number($('mMemMin').value), max: Number($('mMemMax').value) };
+  for (const [label, b] of [['CPU ', cpu], ['内存 ', mem]]) {
+    if (!isFinite(b.min) || !isFinite(b.max)) return toast(label + '区间不是有效数字', 'err');
+    if (b.min < 0 || b.max > 95) return toast(label + '区间需在 0% ~ 95% 之间', 'err');
+    if (b.min > b.max) return toast(label + '区间下限不能大于上限', 'err');
+  }
+  await setNodePolicy(name, { mode: 'manual', cpu, mem }, `节点 ${name} 已切为手动模式：CPU ${cpu.min}–${cpu.max}% / 内存 ${mem.min}–${mem.max}%`);
+  refreshModal();
+});
+$('mFollow').addEventListener('click', async () => {
+  const name = state.modalNode; if (!name) return;
+  await setNodePolicy(name, { mode: 'follow', cpu: { min: 0, max: 0 }, mem: { min: 0, max: 0 } }, `节点 ${name} 已恢复跟随全局策略`);
+  refreshModal();
+});
+$('mOff').addEventListener('click', async () => {
+  const name = state.modalNode; if (!name) return;
+  await setNodePolicy(name, { mode: 'off', cpu: { min: 0, max: 0 }, mem: { min: 0, max: 0 } }, `节点 ${name} 已停止注入`);
+  refreshModal();
+});
+
+// ---------------------------------------------------------------- node remark
+function openRemarkEditor(name){
+  const n = findNode(name);
+  state.remarkNode = name;
+  $('rmNode').textContent = '· ' + name;
+  $('rmInput').value = (n && n.remark) || '';
+  $('remarkModal').classList.add('show');
+  setTimeout(() => { $('rmInput').focus(); $('rmInput').select(); }, 30);
+}
+function closeRemarkEditor(){
+  $('remarkModal').classList.remove('show');
+  state.remarkNode = null;
+}
+async function saveRemark(val){
+  const name = state.remarkNode; if (!name) return;
+  const btn = $('rmSave'); btn.disabled = true;
+  try {
+    await api('/api/nodes/' + encodeURIComponent(name) + '/remark', { method: 'POST', body: { remark: val } });
+    toast((val || '').trim() ? '备注已保存' : '备注已清除', 'ok');
+    closeRemarkEditor();
+    poll();
+  } catch (e) { toast(e.message || '保存失败', 'err'); }
+  finally { btn.disabled = false; }
+}
+$('rmSave').addEventListener('click', () => saveRemark($('rmInput').value));
+$('rmClear').addEventListener('click', () => saveRemark(''));
+$('rmCancel').addEventListener('click', closeRemarkEditor);
+$('rmClose').addEventListener('click', closeRemarkEditor);
+$('remarkModal').addEventListener('mousedown', e => { if (e.target === $('remarkModal')) closeRemarkEditor(); });
+$('rmInput').addEventListener('keydown', e => {
+  // 中文输入法组词回车不触发保存
+  if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); saveRemark($('rmInput').value); }
+});
+
+// ---------------------------------------------------------------- polling
+async function poll(){
+  if (state.polling) return;
+  state.polling = true;
+  try {
+    const d = await api('/api/overview');
+    state.data = d;
+    const pb = $('persistBanner');
+    if (pb) {
+      pb.style.display = (d.persistWarning && state.user && state.user.role === 'admin') ? '' : 'none';
+      if (d.persistWarning) pb.textContent = '⚠ ' + d.persistWarning;
+    }
+    renderTop();
+    renderHero();
+    renderNodes();
+    if (state.dirty) {
+      // keep the user's edits while they are typing
+    } else {
+      state.draft = clone(d.plan);
+      renderPlan();
+    }
+    if (state.modalNode) refreshModal();
+    if (!state.hashHandled) {
+      state.hashHandled = true;
+      const m = /^#node=(.+)$/.exec(location.hash || '');
+      if (m) {
+        const name = decodeURIComponent(m[1]);
+        if (findNode(name)) openNode(name);
+      }
+    }
+  } catch (e) {
+    renderTop();
+  } finally {
+    state.polling = false;
+  }
+}
+
+// ---------------------------------------------------------------- auth: login / logout / ui role
+function showLogin(msg){
+  $('loginMask').classList.add('show');
+  $('loginErr').textContent = msg || '';
+  setTimeout(() => { const el = $('loginUser'); if (el && !el.value) el.focus(); }, 30);
+}
+async function doLogin(){
+  const username = $('loginUser').value.trim();
+  const password = $('loginPass').value;
+  if (!username || !password) { $('loginErr').textContent = '请输入用户名和密码'; return; }
+  const btn = $('loginBtn');
+  btn.disabled = true; $('loginErr').textContent = '';
+  try {
+    const resp = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok || !data || !data.ok) {
+      $('loginErr').textContent = (data && data.error) || '登录失败，请重试';
+      btn.disabled = false;
+      return;
+    }
+    location.reload();
+  } catch (e) {
+    $('loginErr').textContent = '无法连接主服务，请稍后重试';
+    btn.disabled = false;
+  }
+}
+function applyRoleUI(){
+  const u = state.user; if (!u) return;
+  const admin = canEdit();
+  document.body.classList.toggle('viewer', !admin);
+  document.querySelectorAll('.admin-only').forEach(el => { el.style.display = admin ? '' : 'none'; });
+  $('userChip').style.display = '';
+  $('userChip').classList.toggle('viewer', !admin);
+  $('userAvatar').textContent = (u.username || '?').slice(0, 1).toUpperCase();
+  $('userName').textContent = u.username;
+  $('userRole').textContent = admin ? '管理员 · 全部权限' : '普通用户 · 只读';
+  $('userRole').className = admin ? 'admin' : 'viewer';
+  $('btnChangePwd').style.display = '';
+  $('btnLogout').style.display = '';
+  $('btnUsers').style.display = admin ? '' : 'none';
+  $('pwdBanner').style.display = (admin && state.defaultPwd) ? '' : 'none';
+  $('masterChk').disabled = !admin;
+  $('masterWrap').style.opacity = admin ? '' : '.65';
+  $('masterWrap').title = admin ? '关闭后所有节点立即停止注入（跟随 / 手动均暂停）' : '只读用户无权修改总开关';
+  ['dCpuMin', 'dCpuMax', 'dMemMin', 'dMemMax'].forEach(id => { const el = $(id); if (el) el.disabled = !admin; });
+}
+$('btnLogout').addEventListener('click', async () => {
+  try { await fetch('/api/logout', { method: 'POST' }); } catch (e) {}
+  location.reload();
+});
+
+// ---------------------------------------------------------------- change password
+function openPwdModal(){
+  const u = state.user || { username: '—' };
+  $('pwdWho').textContent = '· ' + u.username;
+  $('pwOld').value = ''; $('pwNew').value = ''; $('pwNew2').value = '';
+  $('pwdModal').classList.add('show');
+  setTimeout(() => $('pwOld').focus(), 30);
+}
+function closePwdModal(){ $('pwdModal').classList.remove('show'); }
+async function savePwd(){
+  const oldPassword = $('pwOld').value, n1 = $('pwNew').value, n2 = $('pwNew2').value;
+  if (!oldPassword) { toast('请输入原密码', 'err'); return; }
+  if (n1.length < 4) { toast('新密码至少 4 个字符', 'err'); return; }
+  if (n1 !== n2) { toast('两次输入的新密码不一致', 'err'); return; }
+  const btn = $('pwSave'); btn.disabled = true;
+  try {
+    await api('/api/account/password', { method: 'POST', body: { oldPassword, newPassword: n1 } });
+    closePwdModal();
+    toast('密码已修改，请使用新密码重新登录…', 'ok');
+    setTimeout(async () => { try { await fetch('/api/logout', { method: 'POST' }); } catch (e) {} location.reload(); }, 1200);
+  } catch (e) { toast(e.message || '修改失败', 'err'); }
+  finally { btn.disabled = false; }
+}
+$('btnChangePwd').addEventListener('click', openPwdModal);
+$('pwClose').addEventListener('click', closePwdModal);
+$('pwCancel').addEventListener('click', closePwdModal);
+$('pwSave').addEventListener('click', savePwd);
+$('pwdModal').addEventListener('mousedown', e => { if (e.target === $('pwdModal')) closePwdModal(); });
+$('pwNew2').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); savePwd(); } });
+
+// ---------------------------------------------------------------- users management (admin)
+function fmtDate(ms){ const d = new Date(ms || 0); const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
+function openUsersModal(){ $('usersModal').classList.add('show'); $('nuName').value = ''; $('nuPass').value = ''; $('nuRole').value = 'viewer'; loadUsers(); }
+function closeUsersModal(){ $('usersModal').classList.remove('show'); }
+async function loadUsers(){
+  try {
+    const res = await api('/api/users');
+    const me = state.user ? state.user.username : '';
+    const rows = (res.users || []).filter(u => u.username !== 'api-key').map(u => {
+      const isAdmin = u.role === 'admin';
+      const delBtn = u.username === me
+        ? `<span class="inp-sub" style="font-size:11.5px;color:var(--faint)">当前登录</span>`
+        : `<button class="btn danger" data-act="deluser" data-user="${esc(u.username)}" style="padding:4px 9px; font-size:12px">删除</button>`;
+      const rnBtn = `<button class="btn" data-act="renameuser" data-user="${esc(u.username)}" style="padding:4px 9px; font-size:12px">改名</button>`;
+      return `<tr data-user="${esc(u.username)}">
+        <td><b>${esc(u.username)}</b>${u.username === 'admin' ? ' <span class="inp-sub" style="font-size:11px;color:var(--faint)">默认管理员</span>' : ''}${u.username === me ? ' <span class="inp-sub" style="font-size:11px;color:var(--faint)">当前登录</span>' : ''}</td>
+        <td><span class="urole ${isAdmin ? 'admin' : 'viewer'}">${isAdmin ? '管理员' : '普通用户 · 只读'}</span></td>
+        <td style="color:var(--muted); font-size:12px">${esc(fmtDate(u.createdAt))}</td>
+        <td style="text-align:right; white-space:nowrap">${rnBtn} ${delBtn}</td>
+      </tr>`;
+    }).join('');
+    $('usRows').innerHTML = rows || '<tr><td colspan="4" style="color:var(--faint)">暂无用户</td></tr>';
+  } catch (e) { toast(e.message || '加载用户失败', 'err'); }
+}
+async function addUser(){
+  const username = $('nuName').value.trim(), password = $('nuPass').value, role = $('nuRole').value;
+  if (!/^[A-Za-z0-9_.-]{2,32}$/.test(username)) { toast('用户名需为 2~32 位字母、数字、下划线、短横线或点', 'err'); return; }
+  if (password.length < 4) { toast('初始密码至少 4 个字符', 'err'); return; }
+  const btn = $('nuAdd'); btn.disabled = true;
+  try {
+    await api('/api/users', { method: 'POST', body: { username, password, role } });
+    toast(`已添加${role === 'admin' ? '管理员' : '只读用户'} ${username}`, 'ok');
+    $('nuName').value = ''; $('nuPass').value = ''; $('nuRole').value = 'viewer';
+    loadUsers();
+  } catch (e) { toast(e.message || '添加失败', 'err'); }
+  finally { btn.disabled = false; }
+}
+$('btnUsers').addEventListener('click', openUsersModal);
+$('usClose').addEventListener('click', closeUsersModal);
+$('usersModal').addEventListener('mousedown', e => { if (e.target === $('usersModal')) closeUsersModal(); });
+$('nuAdd').addEventListener('click', addUser);
+$('nuPass').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addUser(); } });
+let renameTarget = '';
+function openRenameModal(oldName){
+  renameTarget = oldName;
+  $('rnWho').textContent = '· ' + oldName;
+  $('rnName').value = '';
+  $('renameModal').classList.add('show');
+  setTimeout(() => $('rnName').focus(), 30);
+}
+function closeRenameModal(){ $('renameModal').classList.remove('show'); }
+async function saveRename(){
+  const newName = $('rnName').value.trim();
+  if (!/^[A-Za-z0-9_.-]{2,32}$/.test(newName)) { toast('新用户名需为 2~32 位字母、数字、下划线、短横线或点', 'err'); return; }
+  const btn = $('rnSave'); btn.disabled = true;
+  try {
+    const res = await api('/api/users/' + encodeURIComponent(renameTarget) + '/rename', { method: 'POST', body: { username: newName } });
+    if (state.user && state.user.username === renameTarget) {
+      state.user.username = newName;
+      $('userName').textContent = newName;
+    }
+    closeRenameModal();
+    toast(`用户名已由 ${renameTarget} 改为 ${newName}`, 'ok');
+    loadUsers();
+    if (res && res.warning) toast(res.warning, 'err');
+  } catch (e) { toast(e.message || '改名失败', 'err'); }
+  finally { btn.disabled = false; }
+}
+$('rnClose').addEventListener('click', closeRenameModal);
+$('rnCancel').addEventListener('click', closeRenameModal);
+$('rnSave').addEventListener('click', saveRename);
+$('renameModal').addEventListener('mousedown', e => { if (e.target === $('renameModal')) closeRenameModal(); });
+$('rnName').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); saveRename(); } });
+
+$('usRows').addEventListener('click', async e => {
+  const rn = e.target.closest('[data-act="renameuser"]');
+  if (rn) { openRenameModal(rn.dataset.user); return; }
+  const btn = e.target.closest('[data-act="deluser"]');
+  if (!btn) return;
+  const u = btn.dataset.user;
+  if (!confirm(`确定删除用户 ${u} 吗？\n删除后该用户立即下线且无法再登录。`)) return;
+  try {
+    await api('/api/users/' + encodeURIComponent(u), { method: 'DELETE' });
+    toast(`用户 ${u} 已删除`, 'ok');
+    loadUsers();
+  } catch (err) { toast(err.message || '删除失败', 'err'); }
+});
+
+// ---------------------------------------------------------------- boot
+$('loginBtn').addEventListener('click', doLogin);
+$('loginPass').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); doLogin(); } });
+$('loginUser').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('loginPass').focus(); } });
+
+async function boot(){
+  try {
+    const resp = await fetch('/api/auth/status', { cache: 'no-store' });
+    const st = await resp.json();
+    if (!st || !st.authenticated) { showLogin(''); return; }
+    state.user = st.user;
+    state.defaultPwd = !!st.defaultAdminPassword;
+    applyRoleUI();
+    poll();
+    setInterval(poll, 2000);
+  } catch (e) {
+    showLogin('无法连接主服务，请稍后重试');
+  }
+}
+boot();
+})();
+</script>
+</body>
+</html>
